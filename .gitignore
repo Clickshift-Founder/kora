@@ -3,3 +3,6 @@
 node_modules/
 server/outbox.json
 server/*.log
+server/state.json
+server/telegram-state.json
+server/media/

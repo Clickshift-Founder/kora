@@ -1,63 +1,97 @@
 # Kora: Emmanuel's social media agent (server side)
 
 Kora runs on the **agents droplet** (DigitalOcean, 134.209.175.137). It opens **no ports**: the worker calls out to the control
-room at **kora.theemmanuelohanwe.com** (code in the `theemmanuelohanwe` repo: `kora.html`, `kora/`, `api/kora.js`).
+room at **kora.theemmanuelohanwe.com** (code in the `theemmanuelohanwe` repo: `kora.html`, `kora/`, `api/kora.js`), to Claude,
+to LinkedIn and to Telegram.
+
+**This repo is not a website.** Do not import it into Vercel: there it can only show "404 NOT_FOUND". The control room is part of
+the `theemmanuelohanwe` Vercel project, and its database and settings go there.
 
 Rules that never change:
 - **Approval before every post.** Kora drafts; only posts Emmanuel approves (control room or Telegram) go out.
-- Real photos of Emmanuel only. No AI likeness or voice clone.
+- Real photos of Emmanuel only. No AI likeness or voice clone. Kora's visuals are text cards and text-slide videos.
+- Every fact comes from `brand/facts.md`, an idea Emmanuel typed, or a named public source. Nothing invented.
 - Kobocent and ClickShift never in the same post; Kobocent wording rules apply; the payments partner is never named.
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.1.0, 2026-12-12)
+## What is built (worker 0.2.0, 2026-12-13)
 
 | Piece | State |
 | --- | --- |
-| Control room (approve, edit, schedule, pause, ideas, results, accounts, logs, two-step sign-in) | Built |
-| Worker check-in every minute, commands, logs, outbox so a result is never lost | Built |
-| LinkedIn: publish approved **text** posts at their time | Built |
+| Control room (approve, edit, schedule, pause, ideas, results, accounts, logs, two-step sign-in, previews of visuals) | Built |
+| Drafting with Claude (Opus 5.5) in `brand/voice.md`, from `brand/facts.md` and your ideas, every morning at 07:00 and on "Draft now" | Built |
+| Series planning: series behind their weekly target come first; recent posts and their numbers are shown to the writer so it does not repeat | Built |
+| Quote cards, carousels (1080×1350) and short text-slide videos in your personal brand | Built |
+| Telegram: each draft arrives with Approve / Skip; reply to it with new text to rewrite it; "is live" and failure messages | Built |
+| LinkedIn: publish approved text, image, carousel and video posts at their time | Built |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
-| Drafting with AI in the voice guide | Not built |
-| Images, carousels, video | Not built |
 | X, Facebook, Instagram, TikTok, YouTube publishing | Not built (post by hand, then "I posted it by hand") |
-| Telegram approve/edit/skip | Only "Test Telegram" so far |
 
 ## First setup on the droplet
 
-Open the droplet's console: DigitalOcean → Droplets → social-media-agents → **Access → Launch Droplet Console** (no SSH key needed).
+1. Open the droplet's console: DigitalOcean → Droplets → the agents droplet → **Access → Launch Droplet Console**.
+   A black window opens, logged in as `root`, in the home folder (`/root`, also written `~`).
+2. Copy the code onto the droplet and run the one-time setup (firewall, swap, Node 22, pm2, ffmpeg, fonts):
 
 ```bash
 git clone https://github.com/Clickshift-Founder/kora.git ~/kora
-bash ~/kora/server/setup-agents-droplet.sh        # once: firewall (SSH only), swap, Node 22, pm2, ffmpeg
-cd ~/kora/server && nano .env                     # add the two LinkedIn lines below, save with Ctrl+O, Enter, Ctrl+X
+bash ~/kora/server/setup-agents-droplet.sh
 ```
 
-`.env` lines (values from the LinkedIn developer app → Auth tab):
-
-```
-LINKEDIN_CLIENT_ID=...
-LINKEDIN_CLIENT_SECRET=...
-```
+3. **Go into Kora's folder.** `cd` means "change folder". Every command after this runs inside it:
 
 ```bash
-node linkedin-token.js                            # open the link on your laptop, approve, paste back the address it lands on
+cd ~/kora/server
+npm install --omit=dev
 ```
 
-Then in the control room → **Security → Worker token → Create token**, and add the line it shows to the same `.env`
-(`nano .env`), then:
+   If the console is ever closed and reopened, type `cd ~/kora/server` again first. `pwd` prints the folder you are in
+   (it should say `/root/kora/server`).
+
+4. Create the secrets file: `nano .env`, type these lines, then save with **Ctrl+O, Enter, Ctrl+X**:
+
+```
+LINKEDIN_CLIENT_ID=...          LinkedIn developer app → Auth tab
+LINKEDIN_CLIENT_SECRET=...      same place
+ANTHROPIC_API_KEY=...           console.anthropic.com → API keys
+TELEGRAM_BOT_TOKEN=...          from @BotFather (step 6)
+TELEGRAM_CHAT_ID=...            from step 6
+KORA_WORKER_TOKEN=...           from the control room (step 7)
+```
+
+   (Only the `NAME=value` part goes in the file; the words after it are notes for you.)
+
+5. Connect LinkedIn: `node linkedin-token.js`, open the link it prints on your laptop, approve, and paste back the address
+   the browser lands on. It writes the token lines into `.env` for you.
+
+6. Telegram (a new bot, only for Kora):
+   - In Telegram open **@BotFather** → `/newbot` → name it (e.g. "Kora") → it gives a token: put it in `.env` as `TELEGRAM_BOT_TOKEN`.
+   - Open your new bot and send it `/start`.
+   - On the droplet run `node telegram-chat-id.js`: it prints your chat id. Put it in `.env` as `TELEGRAM_CHAT_ID`.
+   Only that chat can approve anything; messages from anyone else are ignored.
+
+7. In the control room → **Security → Worker token → Create token**, put the value in `.env` as `KORA_WORKER_TOKEN`, then start Kora:
 
 ```bash
 pm2 start worker.js --name kora && pm2 save && pm2 startup
 pm2 logs kora --lines 30 --nostream
 ```
 
-The control room's status pill turns green ("Kora is running") within a minute.
+The control room's status pill turns green ("Kora is running") within a minute. **Controls → Draft now** writes drafts
+straight away and sends them to Telegram.
 
 ## Updating
 
 ```bash
-cd ~/kora && git pull --ff-only && node --check server/worker.js && pm2 restart kora
+cd ~/kora && git pull --ff-only && cd server && npm install --omit=dev && npm run check && pm2 restart kora
 ```
 
 The LinkedIn token lasts about 60 days. The control room warns 10 days before; renew with `node linkedin-token.js`.
+
+## Files
+
+- `brand/voice.md`: how Kora writes (series, rules). `brand/facts.md`: the only facts Kora may use. Edit both freely.
+- `server/worker.js`: the minute cycle, daily drafts, publishing. `server/drafter.mjs`: the Claude call.
+- `server/render.js`: cards, carousels, video. `server/linkedin.js`, `server/telegram.js`: the two services.
+- `server/state.json`, `telegram-state.json`, `outbox.json`, `media/`: made on the droplet, never committed.

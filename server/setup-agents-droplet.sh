@@ -21,4 +21,9 @@ npm install -g pm2
 id agents >/dev/null 2>&1 || adduser --disabled-password --gecos "" agents
 mkdir -p /home/agents/.ssh && cp ~/.ssh/authorized_keys /home/agents/.ssh/ 2>/dev/null || true
 chown -R agents:agents /home/agents/.ssh && chmod 700 /home/agents/.ssh
-echo; echo "Done. Check:"; ufw status; free -h; node -v; pm2 -v
+# Brand fonts for Kora's cards (Libre Baskerville + DM Sans, both Open Font License)
+mkdir -p /usr/local/share/fonts/kora
+curl -fsSL -o "/usr/local/share/fonts/kora/LibreBaskerville.ttf" "https://github.com/google/fonts/raw/main/ofl/librebaskerville/LibreBaskerville%5Bwght%5D.ttf" || echo "Libre Baskerville download failed: cards fall back to DejaVu Serif"
+curl -fsSL -o "/usr/local/share/fonts/kora/DMSans.ttf" "https://github.com/google/fonts/raw/main/ofl/dmsans/DMSans%5Bopsz,wght%5D.ttf" || echo "DM Sans download failed: cards fall back to DejaVu Sans"
+fc-cache -f >/dev/null
+echo; echo "Done. Check:"; ufw status; free -h; node -v; pm2 -v; fc-list | grep -iE "baskerville|dm sans" || true

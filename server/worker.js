@@ -1,22 +1,29 @@
 #!/usr/bin/env node
-// Kora worker (agents droplet). Opens no ports: every minute it calls OUT to the control room at kora.theemmanuelohanwe.com,
-// reports that it is alive, picks up commands and approved posts that are due, publishes them, and sends back results and logs.
-// Node 22, no packages. Run with:  pm2 start worker.js --name kora --cwd ~/kora/server
+// Kora worker (agents droplet). Opens no ports: it calls OUT to the control room at kora.theemmanuelohanwe.com every minute,
+// reports that it is alive, writes the day's drafts with Claude, renders their visuals, sends them to Telegram for approval,
+// publishes approved posts that are due, and sends back results and logs. Nothing is ever posted without Emmanuel's approval.
+// Run with:  pm2 start worker.js --name kora --cwd ~/kora/server
 //
 // server/.env (typed in nano on the droplet, never pasted into a chat):
 //   KORA_API=https://kora.theemmanuelohanwe.com/api/kora      (optional; this is the default)
-//   KORA_WORKER_TOKEN=...      from the control room → Security → Worker token
-//   LINKEDIN_ACCESS_TOKEN, LINKEDIN_TOKEN_EXPIRES, LINKEDIN_PERSON_URN   written by linkedin-token.js
-//   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID                     (optional) for "Test Telegram" and alerts
+//   KORA_WORKER_TOKEN=...        control room → Security → Worker token
+//   ANTHROPIC_API_KEY=...        for drafting (console.anthropic.com → API keys)
+//   LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, then linkedin-token.js writes LINKEDIN_ACCESS_TOKEN, LINKEDIN_TOKEN_EXPIRES, LINKEDIN_PERSON_URN
+//   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   (a new bot from @BotFather) for approvals on your phone
+//   DRAFT_TIME=07:00             (optional) when the daily drafts are written, Abuja time
 //
-// Not built yet (says so in the logs instead of pretending): drafting with AI, images, video, X/Facebook/Instagram/TikTok/YouTube
-// publishing, reading numbers. Only approved LinkedIn text posts are published by this version.
+// Not built yet (the logs say so instead of pretending): publishing to X, Facebook, Instagram, TikTok and YouTube (post those by
+// hand and mark them posted), and reading numbers (LinkedIn does not share personal post numbers with apps; type them in).
 
 const fs = require('fs');
 const path = require('path');
-const VERSION = '0.1.0';
+const linkedin = require('./linkedin');
+const telegram = require('./telegram');
+const VERSION = '0.2.0';
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
+const STATE = path.join(__dirname, 'state.json');   // { lastDraftDay, unsent: [draft ids waiting for Telegram] }
+const MEDIA = path.join(__dirname, 'media');
 
 function readEnv() {
   const out = {};
@@ -31,98 +38,136 @@ let env = readEnv();
 const API = () => (env.KORA_API || 'https://kora.theemmanuelohanwe.com/api/kora').replace(/\/+$/, '');
 const pending = [];
 const log = (level, scope, message, data) => { pending.push({ at: Date.now(), level, scope, message: String(message).slice(0, 1900), data }); console.log(new Date().toISOString(), level, scope, message); };
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const writeJson = (f, v) => fs.writeFileSync(f, JSON.stringify(v), { mode: 0o600 });
 
-async function call(route, body) {
-  const r = await fetch(`${API()}/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.KORA_WORKER_TOKEN || '') }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(20000) });
+async function call(route, body, timeoutMs = 20000) {
+  const r = await fetch(`${API()}/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (env.KORA_WORKER_TOKEN || '') }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(timeoutMs) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`${route}: ${r.status} ${j.error || ''}`.trim());
   return j;
 }
-const readOutbox = () => { try { return JSON.parse(fs.readFileSync(OUTBOX, 'utf8')); } catch { return []; } };
-const writeOutbox = (a) => fs.writeFileSync(OUTBOX, JSON.stringify(a), { mode: 0o600 });
-async function report(result) {
-  const box = readOutbox(); box.push(result); writeOutbox(box);
-  await flushOutbox();
-}
+async function report(result) { const box = readJson(OUTBOX, []); box.push(result); writeJson(OUTBOX, box); await flushOutbox(); }
 async function flushOutbox() {
-  const box = readOutbox(); const left = [];
+  const box = readJson(OUTBOX, []); const left = [];
   for (const r of box) { try { await call('worker/result', r); } catch { left.push(r); } }
-  writeOutbox(left);
+  writeJson(OUTBOX, left);
 }
 
-// ── LinkedIn
-function linkedinAccount() {
-  const exp = Number(env.LINKEDIN_TOKEN_EXPIRES || 0);
-  const ok = !!(env.LINKEDIN_ACCESS_TOKEN && env.LINKEDIN_PERSON_URN) && exp > Date.now();
-  return { platform: 'linkedin', connected: ok, handle: null, token_expires_at: exp || null, can_publish: ok, can_read_metrics: false,
-    last_error: !env.LINKEDIN_ACCESS_TOKEN ? 'No token yet: run node linkedin-token.js' : exp && exp <= Date.now() ? 'Token expired: run node linkedin-token.js again' : null };
+// ── time (Abuja is UTC+1 all year)
+const lagos = (ms = Date.now()) => new Date(ms + 3600e3);
+const today = () => lagos().toISOString().slice(0, 10);
+const hhmm = () => lagos().toISOString().slice(11, 16);
+function quiet(settings) {
+  const { from = '22:00', to = '06:30' } = settings.quiet_hours || {}; const t = hhmm();
+  return from > to ? t >= from || t < to : t >= from && t < to;
 }
-async function linkedinCheck() {
-  const r = await fetch('https://api.linkedin.com/v2/userinfo', { headers: { Authorization: 'Bearer ' + env.LINKEDIN_ACCESS_TOKEN }, signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error('LinkedIn said ' + r.status);
-  const me = await r.json(); return me.name || 'connected';
-}
-const liVersion = () => { const d = new Date(); d.setUTCMonth(d.getUTCMonth() - 2); return env.LINKEDIN_VERSION || `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
-// Posts API "little text": these characters must be escaped or LinkedIn cuts the post short.
-const littleText = (s) => s.replace(/[\\|{}@[\]()<>#*_~]/g, (m) => '\\' + m);
-async function linkedinPublish(post) {
-  const author = env.LINKEDIN_PERSON_URN;
-  let r = await fetch('https://api.linkedin.com/rest/posts', {
-    method: 'POST', signal: AbortSignal.timeout(30000),
-    headers: { Authorization: 'Bearer ' + env.LINKEDIN_ACCESS_TOKEN, 'Content-Type': 'application/json', 'LinkedIn-Version': liVersion(), 'X-Restli-Protocol-Version': '2.0.0' },
-    body: JSON.stringify({ author, commentary: littleText(post.body), visibility: 'PUBLIC', distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] }, lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: false }),
-  });
-  if (r.status === 426 || (r.status === 400 && /version/i.test(await r.clone().text()))) {
-    // the dated API refused our version header: fall back to the older share endpoint
-    r = await fetch('https://api.linkedin.com/v2/ugcPosts', {
-      method: 'POST', signal: AbortSignal.timeout(30000),
-      headers: { Authorization: 'Bearer ' + env.LINKEDIN_ACCESS_TOKEN, 'Content-Type': 'application/json', 'X-Restli-Protocol-Version': '2.0.0' },
-      body: JSON.stringify({ author, lifecycleState: 'PUBLISHED', specificContent: { 'com.linkedin.ugc.ShareContent': { shareCommentary: { text: post.body }, shareMediaCategory: 'NONE' } }, visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } }),
-    });
+
+// ── drafting
+async function draft(sync, { count, extra, reason }) {
+  if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not in .env');
+  const drafter = await import('./drafter.mjs');
+  const settings = sync.settings;
+  const slots = drafter.planSlots(settings, sync.recent, count);
+  if (!slots.length) { log('info', 'drafts', 'No drafts needed: every series is on target this week'); return 0; }
+  log('info', 'drafts', `Writing ${slots.length} draft(s) (${reason})`, { slots: slots.map((s) => s.series) });
+  const t0 = Date.now();
+  const out = await drafter.writeDrafts({ apiKey: env.ANTHROPIC_API_KEY, settings, recent: sync.recent, ideas: sync.ideas, slots, extra });
+  const u = out.usage || {};
+  log('info', 'drafts', `Claude wrote ${out.drafts.length} draft(s) in ${Math.round((Date.now() - t0) / 1000)} s`, { model: out.model, input: u.input_tokens, cached: u.cache_read_input_tokens, output: u.output_tokens });
+
+  const ready = [];
+  for (const d of out.drafts) {
+    const media = [];
+    if (d.format !== 'text' && d.slides.length) {
+      try {
+        const render = require('./render');
+        const dir = path.join(MEDIA, `${Date.now()}-${d.slot}`);
+        if (d.format === 'video') {
+          const v = await render.renderVideo(d.slides, dir, { series: d.series });
+          media.push({ kind: 'video', mime: 'video/mp4', file: v.file, alt: d.alt_text });
+        } else {
+          for (const f of await render.renderSlides(d.slides, dir, { series: d.series })) media.push({ kind: 'image', mime: 'image/png', file: f.file, alt: d.alt_text });
+        }
+        for (const m of media) { // a copy in the control room so the draft can be previewed there
+          const bytes = fs.statSync(m.file).size;
+          if (bytes > 3e6) continue;
+          const up = await call('worker/media', { mime: m.mime, data: fs.readFileSync(m.file).toString('base64') }, 60000).catch((e) => { log('warn', 'media', `Preview upload failed: ${e.message}`); return null; });
+          if (up) m.url = up.url;
+        }
+      } catch (e) {
+        log('warn', 'media', `Could not render the ${d.format} for "${d.title}", kept it as a text draft: ${e.message}`);
+        d.format = 'text'; media.length = 0;
+      }
+    }
+    ready.push({ platform: d.platform, series: d.series, format: d.format, title: d.title, body: d.body, note: d.note, idea_id: d.idea_id || null, media });
   }
-  if (r.status !== 201 && r.status !== 200) { const t = await r.text().catch(() => ''); throw new Error(`LinkedIn ${r.status}: ${t.slice(0, 300)}`); }
-  const urn = r.headers.get('x-restli-id') || (await r.json().catch(() => ({}))).id || '';
-  return { external_id: urn, external_url: urn ? `https://www.linkedin.com/feed/update/${urn}/` : null };
+  const { ids } = await call('worker/drafts', { drafts: ready }, 60000);
+  const st = readJson(STATE, {}); st.unsent = [...(st.unsent || []), ...ids.map((id, i) => ({ id, ...ready[i] }))]; writeJson(STATE, st);
+  return ids.length;
 }
 
-// ── Telegram (optional)
-async function telegram(text) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) throw new Error('TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are not in .env');
-  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }), signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error('Telegram said ' + r.status);
+async function sendUnsent(settings) {
+  const st = readJson(STATE, {}); if (!(st.unsent || []).length) return;
+  if (!settings.telegram_approvals || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) { st.unsent = []; writeJson(STATE, st); return; }
+  if (quiet(settings)) return; // they wait for the morning
+  const left = [];
+  for (const d of st.unsent) {
+    try { await telegram.sendDraft(env, d); } catch (e) { log('warn', 'telegram', `Draft #${d.id} not sent to Telegram: ${e.message}`); if ((d.tries = (d.tries || 0) + 1) < 5) left.push(d); }
+  }
+  st.unsent = left; writeJson(STATE, st);
 }
 
-// ── one cycle
+// ── publishing
 async function publish(post) {
   if (post.platform !== 'linkedin') return report({ id: post.id, ok: false, error: `Posting to ${post.platform} is not built yet. Post it by hand, then tap “I posted it by hand”.` });
-  if ((post.media || []).length) return report({ id: post.id, ok: false, error: 'Posts with images or video are not built yet. Post it by hand, then tap “I posted it by hand”.' });
-  if (!linkedinAccount().connected) return report({ id: post.id, ok: false, error: linkedinAccount().last_error || 'LinkedIn is not connected' });
+  const acct = linkedin.account(env);
+  if (!acct.connected) return report({ id: post.id, ok: false, error: acct.last_error || 'LinkedIn is not connected' });
   try {
-    const out = await linkedinPublish(post);
+    const out = await linkedin.publish(env, post);
     await report({ id: post.id, ok: true, ...out });
     log('info', 'publish', `#${post.id} is live on LinkedIn`, out);
+    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `#${post.id} is live on LinkedIn${out.external_url ? ': ' + out.external_url : ''}`).catch(() => {});
   } catch (e) {
-    // LinkedIn answered with an error, so nothing went out: safe to report failed (a person decides whether to retry)
+    // LinkedIn answered with an error before the post was created, so nothing went out: report failed (a person decides whether to retry)
     await report({ id: post.id, ok: false, error: e.message });
+    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `#${post.id} could not be posted: ${e.message}`).catch(() => {});
   }
 }
-async function command(c) {
+
+async function command(c, sync) {
   let ok = true, result = '';
   try {
-    if (c.command === 'check_accounts') result = env.LINKEDIN_ACCESS_TOKEN ? 'LinkedIn: ' + (await linkedinCheck()) : 'LinkedIn: no token yet';
-    else if (c.command === 'telegram_test') { await telegram('Kora: test message from the agents droplet.'); result = 'Sent'; }
-    else { ok = false; result = `${c.command.replace(/_/g, ' ')} is not built yet in worker ${VERSION}.`; }
+    if (c.command === 'check_accounts') result = env.LINKEDIN_ACCESS_TOKEN ? 'LinkedIn: ' + (await linkedin.whoami(env)) : 'LinkedIn: no token yet';
+    else if (c.command === 'telegram_test') { await telegram.send(env, 'Kora: test message from the agents droplet.'); result = 'Sent'; }
+    else if (c.command === 'draft_now') {
+      const n = await draft(sync, { count: Math.min(6, Number(c.args?.count) || sync.settings.drafts_per_day || 3), extra: c.args?.note, reason: 'asked from the control room' });
+      await sendUnsent({ ...sync.settings, quiet_hours: { from: '00:00', to: '00:00' } }); // asked for now: send now
+      result = n ? `${n} new draft(s) waiting for approval` : 'No drafts needed: every series is on target this week';
+    } else { ok = false; result = `${c.command.replace(/_/g, ' ')} is not built yet in worker ${VERSION}.`; }
   } catch (e) { ok = false; result = e.message; }
   await call('worker/command', { id: c.id, ok, result }).catch(() => {});
   log(ok ? 'info' : 'warn', 'command', `${c.command}: ${result}`);
 }
+
+// ── one cycle
 async function cycle() {
   env = readEnv();
   if (!env.KORA_WORKER_TOKEN) { console.log('KORA_WORKER_TOKEN is missing from .env (control room → Security → Worker token).'); return; }
   await flushOutbox();
-  const s = await call('worker/sync', { worker: 'agents', version: VERSION, info: { node: process.version, uptime_s: Math.round(process.uptime()), mem_mb: Math.round(process.memoryUsage().rss / 1048576) }, accounts: [linkedinAccount()] });
-  for (const c of s.commands || []) await command(c);
-  for (const p of s.due || []) await publish(p);
+  const sync = await call('worker/sync', { worker: 'agents', version: VERSION, info: { node: process.version, uptime_s: Math.round(process.uptime()), mem_mb: Math.round(process.memoryUsage().rss / 1048576), drafting: !!env.ANTHROPIC_API_KEY, telegram: !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) }, accounts: [linkedin.account(env)] });
+  for (const c of sync.commands || []) await command(c, sync);
+  for (const p of sync.due || []) await publish(p);
+
+  // the daily drafts: once a day after DRAFT_TIME, unless paused or drafts are already piling up unread
+  const s = sync.settings; const st = readJson(STATE, {});
+  const due = hhmm() >= (env.DRAFT_TIME || '07:00') && st.lastDraftDay !== today();
+  if (due && !s.paused && s.drafts_per_day > 0 && env.ANTHROPIC_API_KEY) {
+    st.lastDraftDay = today(); writeJson(STATE, st); // set first: a failure is not retried every minute
+    if (sync.waitingDrafts >= s.drafts_per_day * 3) log('info', 'drafts', `Skipped today's drafts: ${sync.waitingDrafts} are still waiting for you`);
+    else await draft(sync, { count: s.drafts_per_day, reason: 'daily' }).catch((e) => log('error', 'drafts', `Drafting failed: ${e.message}`));
+  }
+  await sendUnsent(s);
   if (pending.length) { const batch = pending.splice(0, 100); await call('worker/logs', { logs: batch }).catch(() => pending.unshift(...batch)); }
 }
 
@@ -132,5 +177,15 @@ async function tick() {
   try { await cycle(); } catch (e) { console.error(new Date().toISOString(), 'cycle failed:', e.message); }
   finally { running = false; }
 }
+// Telegram taps and replies are read continuously (long poll), separately from the minute cycle.
+async function telegramLoop() {
+  for (;;) {
+    env = readEnv();
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !env.KORA_WORKER_TOKEN) { await new Promise((r) => setTimeout(r, 60e3)); continue; }
+    try { await telegram.poll(env, (action, id, body) => call('worker/decision', { action, id, body }), log); }
+    catch (e) { console.error(new Date().toISOString(), 'telegram poll:', e.message); await new Promise((r) => setTimeout(r, 15e3)); }
+  }
+}
 log('info', 'worker', `Kora worker ${VERSION} started`);
 tick(); setInterval(tick, 60e3);
+telegramLoop();
