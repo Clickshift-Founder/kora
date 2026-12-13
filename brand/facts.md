@@ -16,7 +16,8 @@ If a post needs a fact that is not here, write the post without it, or say in th
   generator that runs on air and water; it ran and was unveiled before the national president of the Nigerian Society of
   Engineers. The school's first sculpture of the engineering symbol; engineering accreditation during his tenure.
 - Indaba 1.0 to 4.0 (2019 to 2022): a yearly gathering for young Africans, one problem per year, inspired by his
-  US-sponsored SOZO Networks fellowship. Indaba 4.0 had speakers from three continents.
+  US-sponsored SOZO Networks fellowship. 1.0 was in person at FUPRE, Effurun (Delta State); 2.0 went online on 4 and 5 April 2020, as the pandemic hit; 3.0 and 4.0 were online. Indaba 4.0 had speakers from three continents; its partners included DO (dotakeaction.org), a non-profit mobilising action for a better future for Africa.
+- Late 2020: taught rural entrepreneurs in Kano State to pitch ("What is a pitch, and who you can pitch to"), still in his khaki.
 - 2020: co-founder of Agrinotech, selected for the Forbes Nigeria Resilience Digital Startup Accelerator (top 200 of nearly
   4,000 applications). SME100 Africa nominated him as one of 25 under 25 young resilient entrepreneurs.
 - 2021: built and ran a pandemic-era accelerator in North Central Nigeria, the This Generation Young Entrepreneurs

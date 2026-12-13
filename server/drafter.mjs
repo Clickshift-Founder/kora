@@ -100,11 +100,21 @@ export function planSlots(settings, recent, count) {
     .map(([k, v]) => ({ series: k, behind: v.per_week - (made[k] || 0), share: (made[k] || 0) / v.per_week }))
     .filter((w) => w.behind > 0)
     .sort((a, b) => a.share - b.share || b.behind - a.behind);
+  // About 60 % of posts carry a visual (Emmanuel wants images, carousels and videos, not only text).
+  // Kora decides which slots get one, so it does not quietly default to text every time.
+  const week = (recent || []).filter((p) => Number(p.created_at) > weekAgo && p.status !== 'skipped');
+  let visuals = week.filter((p) => p.format && p.format !== 'text').length, total = week.length;
   const slots = [];
   for (const w of wants) {
     if (slots.length >= count) break;
     const platform = (SERIES_PLATFORMS[w.series] || ['linkedin']).find((p) => enabledPlatforms.includes(p)) || enabledPlatforms[0] || 'linkedin';
-    slots.push({ slot: slots.length + 1, series: w.series, platform, formats: SERIES_FORMATS[w.series] || ['text'] });
+    const options = SERIES_FORMATS[w.series] || ['text'];
+    const visualOptions = options.filter((x) => x !== 'text');
+    const wantVisual = visualOptions.length && platform !== 'x' && (total === 0 ? slots.length % 2 === 0 : visuals / total < 0.6);
+    const pickVisual = () => visualOptions[(total + slots.length) % visualOptions.length];
+    const formats = wantVisual ? [pickVisual()] : ['text'];
+    total++; if (wantVisual) visuals++;
+    slots.push({ slot: slots.length + 1, series: w.series, platform, formats });
   }
   return slots;
 }
@@ -117,7 +127,7 @@ export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extr
     return `- #${p.id} ${p.series} on ${p.platform} (${p.status}${nums}): ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 220)}`;
   }).join('\n') || '(none yet)';
   const ideaLines = (ideas || []).map((i) => `- idea ${i.id}${i.series ? ` [${i.series}]` : ''}: ${String(i.text).replace(/\s+/g, ' ').slice(0, 600)}`).join('\n') || '(none)';
-  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format one of ${s.formats.join(' / ')}`).join('\n');
+  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}`).join('\n');
 
   const user = `Today is ${weekday()}, ${lagosDate()} (Abuja).
 
@@ -130,7 +140,7 @@ ${ideaLines}
 Recent posts (avoid repeating them; numbers show what landed):
 ${recentLines}
 ${extra ? `\nNote from Emmanuel for this run: ${extra}\n` : ''}
-Pick the format that best serves each post. Prefer text unless a visual clearly makes the idea land faster.`;
+Use the format each slot asks for. For image, carousel and video, write slides that carry the idea on their own; the body is the caption.`;
 
   const response = await client.beta.messages.create({
     model: MODEL,
@@ -156,4 +166,37 @@ Pick the format that best serves each post. Prefer text unless a visual clearly 
     return { ...d, series: s.series, platform: s.platform, format: format !== 'text' && !slides.length ? 'text' : format, slides };
   });
   return { drafts, usage: response.usage, model: response.model };
+}
+
+// A visual for a draft that already exists (the control room's "Add a visual"): Claude writes the slides, the worker renders them.
+const VISUAL_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['format', 'alt_text', 'slides'],
+  properties: {
+    format: { type: 'string', enum: ['image', 'carousel', 'video'] },
+    alt_text: { type: 'string' },
+    slides: { type: 'array', items: SLIDE, description: 'image: exactly 1. carousel: 4 to 8. video: 5 to 8.' },
+  },
+};
+export async function makeVisual({ apiKey, post, format }) {
+  const client = new Anthropic({ apiKey });
+  const ask = format ? `Make it a "${format}".` : 'Choose image (one strong card), carousel (a short teaching sequence) or video (a slide video) — whichever makes this post land fastest.';
+  const response = await client.beta.messages.create({
+    model: MODEL, max_tokens: 8000,
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: VISUAL_SCHEMA } },
+    system: [{ type: 'text', text: systemPrompt(), cache_control: { type: 'ephemeral', ttl: '1h' } }],
+    messages: [{ role: 'user', content: `Write the slides for a visual that goes with this ${post.series} post on ${post.platform}. ${ask}
+The slides must use only what the post says (no new facts), and make sense on their own in a feed.
+
+<post>
+${post.body}
+</post>` }],
+  });
+  if (response.stop_reason === 'refusal') throw new Error('Claude declined this request');
+  if (response.stop_reason === 'max_tokens') throw new Error('The visual ran past the length limit');
+  const out = JSON.parse(response.content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
+  out.slides = (out.slides || []).slice(0, out.format === 'image' ? 1 : 8);
+  if (!out.slides.length) throw new Error('Claude returned no slides');
+  return out;
 }

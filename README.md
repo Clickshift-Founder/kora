@@ -15,18 +15,18 @@ Rules that never change:
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.2.0, 2026-12-13)
+## What is built (worker 0.3.0, 2026-12-13)
 
 | Piece | State |
 | --- | --- |
 | Control room (approve, edit, schedule, pause, ideas, results, accounts, logs, two-step sign-in, previews of visuals) | Built |
 | Drafting with Claude (Opus 5.5) in `brand/voice.md`, from `brand/facts.md` and your ideas, every morning at 07:00 and on "Draft now" | Built |
 | Series planning: series behind their weekly target come first; recent posts and their numbers are shown to the writer so it does not repeat | Built |
-| Quote cards, carousels (1080×1350) and short text-slide videos in your personal brand | Built |
-| Telegram: each draft arrives with Approve / Skip; reply to it with new text to rewrite it; "is live" and failure messages | Built |
+| Quote cards, carousels (1080×1350) and short text-slide videos in your personal brand; about 60 % of drafts get one, and any draft can get one with **Add a visual** | Built |
+| Telegram: each draft arrives with Approve / Skip; reply to it with new text to rewrite it; "is live" and failure messages. Sending /start (or **Send drafts to Telegram**) delivers every draft still waiting | Built |
 | LinkedIn: publish approved text, image, carousel and video posts at their time | Built |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
-| X, Facebook, Instagram, TikTok, YouTube publishing | Not built (post by hand, then "I posted it by hand") |
+| X, Facebook Page, Instagram, TikTok, YouTube publishing | Not built (post by hand, then "I posted it by hand"). Each needs its own developer app; see "Other platforms" below |
 
 ## First setup on the droplet
 
@@ -88,6 +88,13 @@ cd ~/kora && git pull --ff-only && cd server && npm install --omit=dev && npm ru
 ```
 
 The LinkedIn token lasts about 60 days. The control room warns 10 days before; renew with `node linkedin-token.js`.
+
+## Other platforms (what each one needs before Kora can post on its own)
+
+- **Facebook Page and Instagram**: one Meta developer app; the Page access token (pages_manage_posts) and an Instagram professional account linked to the Page (instagram_content_publish). Personal Facebook profiles cannot be posted to by any app.
+- **X**: a developer account and an app with write access; posting through the API is a paid or limited plan, check the developer portal.
+- **YouTube**: a Google Cloud project with the YouTube Data API. Uploads from an unverified app stay private until Google audits it.
+- **TikTok**: the Content Posting API. Until TikTok audits the app, posts can only be private.
 
 ## Files
 

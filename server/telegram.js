@@ -63,7 +63,7 @@ async function send(env, text) {
 }
 
 // Reads button taps and replies. decide(action, id, body) calls the control room and returns the updated post.
-async function poll(env, decide, log, waitSecs = 25) {
+async function poll(env, decide, log, waitSecs = 25, onStart) {
   const tg = client(env); const st = readState();
   const updates = await tg.api('getUpdates', { offset: st.offset || 0, timeout: waitSecs, allowed_updates: ['message', 'callback_query'] }, (waitSecs + 10) * 1000);
   for (const u of updates) {
@@ -94,6 +94,7 @@ async function poll(env, decide, log, waitSecs = 25) {
         log('info', 'telegram', `#${id} rewritten from Telegram`);
       } else if (u.message?.text === '/start' || u.message?.text === '/help') {
         await send(env, 'Kora is here. New drafts arrive in this chat with Approve and Skip. Reply to a draft with new text to rewrite it. Everything else is in the control room.');
+        if (onStart) await onStart(); // drafts written before this chat was opened arrive now
       }
     } catch (e) { log('warn', 'telegram', `Could not act on a Telegram update: ${e.message}`); }
   }

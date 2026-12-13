@@ -19,7 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const linkedin = require('./linkedin');
 const telegram = require('./telegram');
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
 const STATE = path.join(__dirname, 'state.json');   // { lastDraftDay, unsent: [draft ids waiting for Telegram] }
@@ -78,33 +78,44 @@ async function draft(sync, { count, extra, reason }) {
 
   const ready = [];
   for (const d of out.drafts) {
-    const media = [];
+    let media = [];
     if (d.format !== 'text' && d.slides.length) {
-      try {
-        const render = require('./render');
-        const dir = path.join(MEDIA, `${Date.now()}-${d.slot}`);
-        if (d.format === 'video') {
-          const v = await render.renderVideo(d.slides, dir, { series: d.series });
-          media.push({ kind: 'video', mime: 'video/mp4', file: v.file, alt: d.alt_text });
-        } else {
-          for (const f of await render.renderSlides(d.slides, dir, { series: d.series })) media.push({ kind: 'image', mime: 'image/png', file: f.file, alt: d.alt_text });
-        }
-        for (const m of media) { // a copy in the control room so the draft can be previewed there
-          const bytes = fs.statSync(m.file).size;
-          if (bytes > 3e6) continue;
-          const up = await call('worker/media', { mime: m.mime, data: fs.readFileSync(m.file).toString('base64') }, 60000).catch((e) => { log('warn', 'media', `Preview upload failed: ${e.message}`); return null; });
-          if (up) m.url = up.url;
-        }
-      } catch (e) {
-        log('warn', 'media', `Could not render the ${d.format} for "${d.title}", kept it as a text draft: ${e.message}`);
-        d.format = 'text'; media.length = 0;
-      }
+      try { media = await renderMedia(d.format, d.slides, d.series, d.alt_text, d.slot); }
+      catch (e) { log('warn', 'media', `Could not render the ${d.format} for "${d.title}", kept it as a text draft: ${e.message}`); d.format = 'text'; }
     }
     ready.push({ platform: d.platform, series: d.series, format: d.format, title: d.title, body: d.body, note: d.note, idea_id: d.idea_id || null, media });
   }
   const { ids } = await call('worker/drafts', { drafts: ready }, 60000);
   const st = readJson(STATE, {}); st.unsent = [...(st.unsent || []), ...ids.map((id, i) => ({ id, ...ready[i] }))]; writeJson(STATE, st);
   return ids.length;
+}
+
+// Renders slides into image(s) or a video on the droplet, and stores a preview copy in the control room.
+async function renderMedia(format, slides, series, alt, tag = 0) {
+  const render = require('./render');
+  const dir = path.join(MEDIA, `${Date.now()}-${tag}`); const media = [];
+  if (format === 'video') {
+    const v = await render.renderVideo(slides, dir, { series });
+    media.push({ kind: 'video', mime: 'video/mp4', file: v.file, alt });
+  } else {
+    for (const f of await render.renderSlides(slides, dir, { series })) media.push({ kind: 'image', mime: 'image/png', file: f.file, alt });
+  }
+  for (const m of media) {
+    if (fs.statSync(m.file).size > 3e6) continue;
+    const up = await call('worker/media', { mime: m.mime, data: fs.readFileSync(m.file).toString('base64') }, 60000).catch((e) => { log('warn', 'media', `Preview upload failed: ${e.message}`); return null; });
+    if (up) m.url = up.url;
+  }
+  return media;
+}
+
+// Every draft still waiting for approval goes to Telegram (used after /start, or from the control room).
+async function sendWaiting(ids) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) throw new Error('TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are not in .env');
+  const { posts } = await call('worker/waiting', { ids: ids || [] });
+  let n = 0;
+  for (const p of posts) { if (p.status !== 'draft') continue; await telegram.sendDraft(env, p); n++; }
+  const st = readJson(STATE, {}); st.unsent = []; writeJson(STATE, st);
+  return n;
 }
 
 async function sendUnsent(settings) {
@@ -144,6 +155,18 @@ async function command(c, sync) {
       const n = await draft(sync, { count: Math.min(6, Number(c.args?.count) || sync.settings.drafts_per_day || 3), extra: c.args?.note, reason: 'asked from the control room' });
       await sendUnsent({ ...sync.settings, quiet_hours: { from: '00:00', to: '00:00' } }); // asked for now: send now
       result = n ? `${n} new draft(s) waiting for approval` : 'No drafts needed: every series is on target this week';
+    } else if (c.command === 'send_drafts') {
+      const n = await sendWaiting(); result = n ? `Sent ${n} draft(s) to Telegram` : 'No drafts are waiting';
+    } else if (c.command === 'make_visual') {
+      if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not in .env');
+      const id = Number(c.args?.post_id); const { posts } = await call('worker/waiting', { ids: [id] });
+      const post = posts[0]; if (!post) throw new Error(`Post #${id} was not found`);
+      const drafter = await import('./drafter.mjs');
+      const v = await drafter.makeVisual({ apiKey: env.ANTHROPIC_API_KEY, post, format: c.args?.format });
+      const media = await renderMedia(v.format, v.slides, post.series, v.alt_text, id);
+      await call('worker/post-media', { id, format: v.format, media }, 30000);
+      result = `#${id} now has a ${v.format}`;
+      if (post.status === 'draft' && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) await telegram.sendDraft(env, { ...post, format: v.format, media }).catch(() => {});
     } else { ok = false; result = `${c.command.replace(/_/g, ' ')} is not built yet in worker ${VERSION}.`; }
   } catch (e) { ok = false; result = e.message; }
   await call('worker/command', { id: c.id, ok, result }).catch(() => {});
@@ -182,7 +205,7 @@ async function telegramLoop() {
   for (;;) {
     env = readEnv();
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !env.KORA_WORKER_TOKEN) { await new Promise((r) => setTimeout(r, 60e3)); continue; }
-    try { await telegram.poll(env, (action, id, body) => call('worker/decision', { action, id, body }), log); }
+    try { await telegram.poll(env, (action, id, body) => call('worker/decision', { action, id, body }), log, 25, () => sendWaiting().catch((e) => log('warn', 'telegram', e.message))); }
     catch (e) { console.error(new Date().toISOString(), 'telegram poll:', e.message); await new Promise((r) => setTimeout(r, 15e3)); }
   }
 }

@@ -2,10 +2,15 @@
   "name": "kora-worker",
   "private": true,
   "description": "Kora: Emmanuel's social media agent (runs on the agents droplet, calls out to the control room)",
-  "engines": { "node": ">=22" },
-  "scripts": { "start": "node worker.js", "check": "node --check worker.js && node --check render.js && node --check linkedin.js && node --check telegram.js" },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node worker.js",
+    "check": "node --check worker.js && node --check render.js && node --check linkedin.js && node --check telegram.js"
+  },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
-    "sharp": "^0.34.0"
+    "sharp": "^0.35.6"
   }
 }
