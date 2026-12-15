@@ -49,7 +49,7 @@ You write as an operator now, and the posts carry real detail.
 | Credentials before the point: "As one who doubles as both a Product Manager and Automation expert…" | Readers decide in a line; titles read as throat-clearing | Show the expertise through the detail, not the title |
 | "Take it from an expert" | Telling people you're an expert makes them doubt it | Let the specific example prove it |
 | Several ideas in one post | Nothing lands | One idea per post; the rest becomes another post |
-| Stacked exclamations and hashtag piles | Reads as shouting, and feeds don't reward it | Full stops; at most 3 relevant hashtags on LinkedIn, none on Facebook |
+| Stacked exclamations and hashtag piles | Reads as shouting, and feeds don't reward it | Full stops; 3 to 5 hashtags people search and follow, at the end (X: at most 2), never unrelated trending tags |
 | Long setup before the point | People on phones scroll on | Point in the first two lines, story after |
 | "Subscribe to my newsletter" or "What do you think?" endings | Low-effort asks get low-effort replies | End with the quotable line, or a question only someone with a story can answer: "What's the smallest bug that cost you the most?" |
 | Typos ("Autmations", "Sartups", "n&n") | Small, but they undercut a builder's credibility | Kora proofreads every draft |

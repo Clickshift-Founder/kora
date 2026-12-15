@@ -19,11 +19,19 @@ const fs = require('fs');
 const path = require('path');
 const linkedin = require('./linkedin');
 const telegram = require('./telegram');
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
 const STATE = path.join(__dirname, 'state.json');   // { lastDraftDay, unsent: [draft ids waiting for Telegram] }
 const MEDIA = path.join(__dirname, 'media');
+// Emmanuel's real photos: server/photos/*.jpg|png, captions in server/photos/photos.json [{ "file": "abuja-talk.jpg", "caption": "Speaking at…" }].
+// Only real photos of him (never generated). A photo without a caption is not offered, so Kora can't guess what it shows.
+const PHOTOS = path.join(__dirname, 'photos');
+function photoLibrary() {
+  const list = readJson(path.join(PHOTOS, 'photos.json'), []);
+  return (Array.isArray(list) ? list : []).filter((p) => p && /^[\w.-]+\.(jpe?g|png)$/i.test(p.file || '') && String(p.caption || '').trim() && fs.existsSync(path.join(PHOTOS, p.file)))
+    .map((p) => ({ file: p.file, caption: String(p.caption).slice(0, 300) })).slice(0, 60);
+}
 
 function readEnv() {
   const out = {};
@@ -72,14 +80,18 @@ async function draft(sync, { count, extra, reason }) {
   if (!slots.length) { log('info', 'drafts', 'No drafts needed: every series is on target this week'); return 0; }
   log('info', 'drafts', `Writing ${slots.length} draft(s) (${reason})`, { slots: slots.map((s) => s.series) });
   const t0 = Date.now();
-  const out = await drafter.writeDrafts({ apiKey: env.ANTHROPIC_API_KEY, settings, recent: sync.recent, ideas: sync.ideas, slots, extra });
+  const out = await drafter.writeDrafts({ apiKey: env.ANTHROPIC_API_KEY, settings, recent: sync.recent, ideas: sync.ideas, slots, extra, photos: photoLibrary() });
   const u = out.usage || {};
   log('info', 'drafts', `Claude wrote ${out.drafts.length} draft(s) in ${Math.round((Date.now() - t0) / 1000)} s`, { model: out.model, input: u.input_tokens, cached: u.cache_read_input_tokens, output: u.output_tokens });
 
   const ready = [];
   for (const d of out.drafts) {
     let media = [];
-    if (d.format !== 'text' && d.slides.length) {
+    if (d.photo) {
+      try { media = await photoMedia(d.photo, d.alt_text); }
+      catch (e) { log('warn', 'media', `Could not use the photo ${d.photo}: ${e.message}`); }
+    }
+    if (!media.length && d.format !== 'text' && d.slides.length) {
       try { media = await renderMedia(d.format, d.slides, d.series, d.alt_text, d.slot); }
       catch (e) { log('warn', 'media', `Could not render the ${d.format} for "${d.title}", kept it as a text draft: ${e.message}`); d.format = 'text'; }
     }
@@ -88,6 +100,20 @@ async function draft(sync, { count, extra, reason }) {
   const { ids } = await call('worker/drafts', { drafts: ready }, 60000);
   const st = readJson(STATE, {}); st.unsent = [...(st.unsent || []), ...ids.map((id, i) => ({ id, ...ready[i] }))]; writeJson(STATE, st);
   return ids.length;
+}
+
+// One of Emmanuel's real photos as the post's image (copied, so the library file is never changed), with a preview in the control room.
+async function photoMedia(file, alt) {
+  const src = path.join(PHOTOS, path.basename(file));
+  const dir = path.join(MEDIA, `${Date.now()}-photo`); fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, path.basename(file)); fs.copyFileSync(src, dest);
+  const mime = /\.png$/i.test(dest) ? 'image/png' : 'image/jpeg';
+  const m = { kind: 'image', mime, file: dest, alt, photo: true };
+  if (fs.statSync(dest).size <= 3e6) {
+    const up = await call('worker/media', { mime, data: fs.readFileSync(dest).toString('base64') }, 60000).catch((e) => { log('warn', 'media', `Preview upload failed: ${e.message}`); return null; });
+    if (up) m.url = up.url;
+  }
+  return [m];
 }
 
 // Renders slides into image(s) or a video on the droplet, and stores a preview copy in the control room.
@@ -191,6 +217,8 @@ async function cycle() {
     else await draft(sync, { count: s.drafts_per_day, reason: 'daily' }).catch((e) => log('error', 'drafts', `Drafting failed: ${e.message}`));
   }
   await sendUnsent(s);
+  // drafts approved, skipped or posted in the control room: their Telegram buttons close too
+  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) await telegram.settle(env, (ids) => call('worker/waiting', { ids }).then((r) => r.posts || [])).catch((e) => log('warn', 'telegram', `Could not update approved drafts: ${e.message}`));
   if (pending.length) { const batch = pending.splice(0, 100); await call('worker/logs', { logs: batch }).catch(() => pending.unshift(...batch)); }
 }
 

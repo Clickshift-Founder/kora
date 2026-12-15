@@ -19,9 +19,10 @@ const SERIES_PLATFORMS = {
   money_truths: ['facebook', 'linkedin', 'tiktok'], nations: ['linkedin', 'x'], sunday: ['facebook'], other: ['linkedin'],
 };
 // Formats Kora may choose per series. Video is a short text-slide video (no face, no voice).
+// Founder, 2026-12-15: "our multimedia can be dynamic: image, carousel, video, my pictures, designs" — every series can carry a visual.
 const SERIES_FORMATS = {
-  bitya: ['text', 'image'], from2045: ['text', 'image', 'carousel'], build_notes: ['text', 'carousel'],
-  money_truths: ['text', 'image', 'carousel', 'video'], nations: ['text', 'carousel'], sunday: ['text', 'image'], other: ['text'],
+  bitya: ['text', 'image', 'carousel'], from2045: ['text', 'image', 'carousel', 'video'], build_notes: ['text', 'image', 'carousel', 'video'],
+  money_truths: ['text', 'image', 'carousel', 'video'], nations: ['text', 'image', 'carousel'], sunday: ['text', 'image', 'carousel'], other: ['text', 'image', 'carousel'],
 };
 
 const SLIDE = {
@@ -39,7 +40,7 @@ const SCHEMA = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        required: ['slot', 'platform', 'series', 'format', 'title', 'body', 'note', 'idea_id', 'alt_text', 'slides'],
+        required: ['slot', 'platform', 'series', 'format', 'title', 'body', 'note', 'idea_id', 'alt_text', 'slides', 'photo'],
         properties: {
           slot: { type: 'integer', description: 'The slot number this draft fills.' },
           platform: { type: 'string', enum: PLATFORMS },
@@ -51,6 +52,7 @@ const SCHEMA = {
           idea_id: { type: 'integer', description: 'The id of the idea this draft uses, or 0.' },
           alt_text: { type: 'string', description: 'Alt text for the image or slides. Empty for text posts.' },
           slides: { type: 'array', items: SLIDE, description: 'For image: exactly 1. For carousel: 4 to 8. For video: 5 to 8 (each shown about 4 seconds). For text: empty.' },
+          photo: { type: 'string', description: 'For an image post: the file name of one of Emmanuel\'s real photos that fits this post (it is posted instead of a designed card). Empty string for none.' },
         },
       },
     },
@@ -69,7 +71,15 @@ How to work:
 - Use only facts from the facts file, from Emmanuel's ideas, or from a public source you name in the note. Never invent a
   number, quote, testimonial, user story, date or event. If a post would need one, write it without it.
 - One idea per post. The first line must earn the second. End with a line worth quoting.
-- Write for a phone screen: short paragraphs, plain words, no hashtag piles (at most 3 relevant hashtags on LinkedIn, none on Facebook).
+- Write for a phone screen: short paragraphs, plain words.
+- Hashtags (founder, 2026-12-15): end every post with 3 to 5 hashtags people actually search and follow: one or two broad,
+  high-reach tags (for example #Africa #Fintech #Stablecoins #AI #Nigeria #Leadership) and the rest specific to the post.
+  On X at most 2. Never a trending tag that has nothing to do with the post just for reach, and never a pile mid-text.
+- Every post should leave the reader knowing something useful they did not know: teach, explain, give the reason behind it.
+- A slot marked TRENDING is about what is happening this week on Emmanuel's subjects (the naira and the cost of living,
+  stablecoins and payments, African tech and trade, AI, education, leadership and governance). Use web search to find the
+  story from the last 7 days that matters most to his audience, check it in a second source, and explain what it means for
+  ordinary people and builders, from his experience. Put the source names and dates in the note. Never guess a rate or figure.
 - LinkedIn posts: usually 80 to 220 words. X posts: at most 270 characters. Facebook: warm and community-minded.
 - Do not repeat a topic, opening or closing line from the recent posts you are shown. Learn from their numbers when there are any.
 - For ClickThinking with Bitya, write the child's imaginative question yourself (see 6a of the voice guide). Never claim Bitya
@@ -110,16 +120,19 @@ export function planSlots(settings, recent, count) {
     const platform = (SERIES_PLATFORMS[w.series] || ['linkedin']).find((p) => enabledPlatforms.includes(p)) || enabledPlatforms[0] || 'linkedin';
     const options = SERIES_FORMATS[w.series] || ['text'];
     const visualOptions = options.filter((x) => x !== 'text');
-    const wantVisual = visualOptions.length && platform !== 'x' && (total === 0 ? slots.length % 2 === 0 : visuals / total < 0.6);
+    const wantVisual = visualOptions.length && platform !== 'x' && (total === 0 ? slots.length % 4 !== 3 : visuals / total < 0.75);
     const pickVisual = () => visualOptions[(total + slots.length) % visualOptions.length];
     const formats = wantVisual ? [pickVisual()] : ['text'];
     total++; if (wantVisual) visuals++;
     slots.push({ slot: slots.length + 1, series: w.series, platform, formats });
   }
+  // One draft a day is about this week's news on his subjects (founder, 2026-12-15: "trending matters around my subject").
+  const t = slots.find((s) => ['money_truths', 'nations', 'from2045', 'build_notes'].includes(s.series)) || slots[0];
+  if (t) t.trending = true;
   return slots;
 }
 
-export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extra }) {
+export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extra, photos = [] }) {
   if (!slots.length) return { drafts: [], usage: null, reason: 'Every series is on target this week.' };
   const client = new Anthropic({ apiKey });
   const recentLines = (recent || []).slice(0, 25).map((p) => {
@@ -127,7 +140,8 @@ export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extr
     return `- #${p.id} ${p.series} on ${p.platform} (${p.status}${nums}): ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 220)}`;
   }).join('\n') || '(none yet)';
   const ideaLines = (ideas || []).map((i) => `- idea ${i.id}${i.series ? ` [${i.series}]` : ''}: ${String(i.text).replace(/\s+/g, ' ').slice(0, 600)}`).join('\n') || '(none)';
-  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}`).join('\n');
+  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.trending ? ' — TRENDING: about this week\'s news' : ''}`).join('\n');
+  const photoLines = (photos || []).map((p) => `- ${p.file}: ${p.caption}`).join('\n');
 
   const user = `Today is ${weekday()}, ${lagosDate()} (Abuja).
 
@@ -140,9 +154,12 @@ ${ideaLines}
 Recent posts (avoid repeating them; numbers show what landed):
 ${recentLines}
 ${extra ? `\nNote from Emmanuel for this run: ${extra}\n` : ''}
-Use the format each slot asks for. For image, carousel and video, write slides that carry the idea on their own; the body is the caption.`;
+Use the format each slot asks for. For image, carousel and video, write slides that carry the idea on their own; the body is the caption.
+${photoLines ? `\nEmmanuel's real photos (for an image post, set "photo" to one whose caption truly fits the post; still write the one slide as a fallback):\n${photoLines}\n` : ''}`;
 
-  const response = await client.beta.messages.create({
+  // Trending slots search the web (server-side web search). If the search tool is refused, the drafts are written without it.
+  const wantSearch = slots.some((s) => s.trending);
+  const base = {
     model: MODEL,
     max_tokens: 16000,
     betas: ['server-side-fallback-2026-07-01'],
@@ -150,12 +167,26 @@ Use the format each slot asks for. For image, carousel and video, write slides t
     thinking: { type: 'adaptive' },
     output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA } },
     system: [{ type: 'text', text: systemPrompt(), cache_control: { type: 'ephemeral', ttl: '1h' } }],
-    messages: [{ role: 'user', content: user }],
-  });
+  };
+  const tools = wantSearch ? [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }] : null;
+  const messages = [{ role: 'user', content: user }];
+  let response;
+  try {
+    response = await client.beta.messages.create({ ...base, ...(tools ? { tools } : {}), messages });
+    for (let i = 0; i < 4 && response.stop_reason === 'pause_turn'; i++) { // long searches pause; continue the same turn
+      messages.push({ role: 'assistant', content: response.content });
+      response = await client.beta.messages.create({ ...base, tools, messages });
+    }
+  } catch (e) {
+    if (!tools || e?.status !== 400) throw e;
+    messages.length = 1;
+    response = await client.beta.messages.create({ ...base, messages: [{ role: 'user', content: user + '\n\n(Web search is unavailable today: write the TRENDING slot about a lasting theme instead, and say so in its note.)' }] });
+  }
 
   if (response.stop_reason === 'refusal') throw new Error('Claude declined this request' + (response.stop_details?.category ? ` (${response.stop_details.category})` : ''));
   if (response.stop_reason === 'max_tokens') throw new Error('The drafts ran past the length limit; try fewer drafts per day.');
-  const text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const texts = response.content.filter((b) => b.type === 'text').map((b) => b.text);
+  const text = texts.length ? texts[texts.length - 1] : '';
   let parsed;
   try { parsed = JSON.parse(text); } catch { throw new Error('Claude returned something that was not valid JSON.'); }
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
@@ -163,7 +194,8 @@ Use the format each slot asks for. For image, carousel and video, write slides t
     const s = bySlot.get(d.slot);
     const format = s.formats.includes(d.format) ? d.format : 'text';
     const slides = Array.isArray(d.slides) ? d.slides.slice(0, format === 'image' ? 1 : 8) : [];
-    return { ...d, series: s.series, platform: s.platform, format: format !== 'text' && !slides.length ? 'text' : format, slides };
+    const photo = format === 'image' && (photos || []).some((p) => p.file === d.photo) ? d.photo : '';
+    return { ...d, series: s.series, platform: s.platform, format: format !== 'text' && !slides.length && !photo ? 'text' : format, slides, photo };
   });
   return { drafts, usage: response.usage, model: response.model };
 }

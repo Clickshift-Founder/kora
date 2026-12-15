@@ -57,6 +57,28 @@ async function sendDraft(env, draft) {
   st.map[m.message_id] = draft.id; writeState(st);
 }
 
+// A draft approved, skipped or posted in the control room: its Telegram buttons change too, so nothing can be approved twice.
+// lookup(ids) → posts with { id, status }. Checks the 20 newest messages whose buttons are still open.
+const SETTLED = { approved: '✅ Approved', posting: '✅ Approved', published: '✅ Posted', skipped: '⏭ Skipped' };
+async function settle(env, lookup) {
+  const st = readState(); st.done ||= {};
+  const open = Object.entries(st.map || {}).filter(([mid]) => !st.done[mid]).slice(-20);
+  if (!open.length) return 0;
+  const posts = await lookup([...new Set(open.map(([, id]) => Number(id)))]);
+  const status = new Map(posts.map((p) => [Number(p.id), p.status]));
+  const tg = client(env); let n = 0;
+  for (const [mid, id] of open) {
+    const label = SETTLED[status.get(Number(id))];
+    if (!label) continue;
+    await tg.api('editMessageReplyMarkup', { chat_id: env.TELEGRAM_CHAT_ID, message_id: Number(mid), reply_markup: { inline_keyboard: [[{ text: label, callback_data: 'x:0' }]] } })
+      .catch(() => {}); // already edited, or too old to edit: either way it is settled
+    st.done[mid] = 1; n++;
+  }
+  const keys = Object.keys(st.done); if (keys.length > 500) for (const k of keys.slice(0, keys.length - 500)) delete st.done[k];
+  writeState(st);
+  return n;
+}
+
 async function send(env, text) {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) throw new Error('TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are not in .env');
   await client(env).api('sendMessage', { chat_id: env.TELEGRAM_CHAT_ID, text: String(text).slice(0, 4096) });
@@ -81,6 +103,7 @@ async function poll(env, decide, log, waitSecs = 25, onStart) {
           const when = out?.post?.scheduled_for ? new Date(Number(out.post.scheduled_for) + 3600e3).toISOString().replace('T', ' ').slice(0, 16) + ' (Abuja)' : '';
           msg = action === 'approve' ? `Approved. It goes out ${when || 'at the next free time'}.` : 'Skipped.';
           await tg.api('editMessageReplyMarkup', { chat_id: env.TELEGRAM_CHAT_ID, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [[{ text: action === 'approve' ? '✅ Approved' : '⏭ Skipped', callback_data: 'x:0' }]] } }).catch(() => {});
+          { const s3 = readState(); s3.done ||= {}; s3.done[cq.message.message_id] = 1; writeState(s3); }
         } catch (e) { msg = e.message.replace(/^worker\/decision: \d+\s*/, ''); }
         await tg.api('answerCallbackQuery', { callback_query_id: cq.id, text: msg.slice(0, 190), show_alert: false });
         if (action === 'approve' && !/^Approved/.test(msg)) await send(env, `Draft #${id}: ${msg}`);
@@ -100,4 +123,4 @@ async function poll(env, decide, log, waitSecs = 25, onStart) {
   }
 }
 
-module.exports = { sendDraft, send, poll };
+module.exports = {sendDraft, send, poll, settle };
