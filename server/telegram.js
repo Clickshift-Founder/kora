@@ -115,8 +115,19 @@ async function poll(env, decide, log, waitSecs = 25, onStart) {
         await tg.api('sendMessage', { chat_id: env.TELEGRAM_CHAT_ID, text: `Draft #${id} rewritten. Tap Approve when it is ready:\n\n${u.message.text}`.slice(0, 4096), reply_markup: buttons(id) })
           .then((m) => { const s2 = readState(); s2.map[m.message_id] = id; writeState(s2); });
         log('info', 'telegram', `#${id} rewritten from Telegram`);
+      } else if (u.message?.photo?.length || /^image\//.test(u.message?.document?.mime_type || '')) {
+        // A photo sent to Kora goes into the photo library (server/photos.js); its caption, if any, describes it.
+        const fileId = u.message.photo?.length ? u.message.photo[u.message.photo.length - 1].file_id : u.message.document.file_id;
+        const f = await tg.api('getFile', { file_id: fileId });
+        const r = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${f.file_path}`, { signal: AbortSignal.timeout(60000) });
+        if (!r.ok) throw new Error('download failed ' + r.status);
+        const caption = String(u.message.caption || '').trim();
+        const name = await require('./photos').add(Buffer.from(await r.arrayBuffer()), caption);
+        await send(env, caption ? `Saved to your photo library as ${name}: "${caption}". Kora can use it in image posts.`
+          : `Saved to your photo library as ${name}. Kora will describe what it shows within a minute. Next time, add a caption (who, where, when) so posts can mention the event.`);
+        log('info', 'photos', `New photo from Telegram: ${name}`);
       } else if (u.message?.text === '/start' || u.message?.text === '/help') {
-        await send(env, 'Kora is here. New drafts arrive in this chat with Approve and Skip. Reply to a draft with new text to rewrite it. Everything else is in the control room.');
+        await send(env, 'Kora is here. New drafts arrive in this chat with Approve and Skip. Reply to a draft with new text to rewrite it. Send me a photo (with a caption saying who, where and when) to add it to your photo library. Everything else is in the control room.');
         if (onStart) await onStart(); // drafts written before this chat was opened arrive now
       }
     } catch (e) { log('warn', 'telegram', `Could not act on a Telegram update: ${e.message}`); }

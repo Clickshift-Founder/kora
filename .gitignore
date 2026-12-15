@@ -6,3 +6,4 @@ server/*.log
 server/state.json
 server/telegram-state.json
 server/media/
+server/photos/

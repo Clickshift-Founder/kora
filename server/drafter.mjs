@@ -141,7 +141,7 @@ export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extr
   }).join('\n') || '(none yet)';
   const ideaLines = (ideas || []).map((i) => `- idea ${i.id}${i.series ? ` [${i.series}]` : ''}: ${String(i.text).replace(/\s+/g, ' ').slice(0, 600)}`).join('\n') || '(none)';
   const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.trending ? ' — TRENDING: about this week\'s news' : ''}`).join('\n');
-  const photoLines = (photos || []).map((p) => `- ${p.file}: ${p.caption}`).join('\n');
+  const photoLines = (photos || []).map((p) => `- ${p.file}: ${p.caption}${p.auto ? ' (auto)' : ''}`).join('\n');
 
   const user = `Today is ${weekday()}, ${lagosDate()} (Abuja).
 
@@ -155,7 +155,7 @@ Recent posts (avoid repeating them; numbers show what landed):
 ${recentLines}
 ${extra ? `\nNote from Emmanuel for this run: ${extra}\n` : ''}
 Use the format each slot asks for. For image, carousel and video, write slides that carry the idea on their own; the body is the caption.
-${photoLines ? `\nEmmanuel's real photos (for an image post, set "photo" to one whose caption truly fits the post; still write the one slide as a fallback):\n${photoLines}\n` : ''}`;
+${photoLines ? `\nEmmanuel's real photos (for an image post, set "photo" to one whose caption truly fits the post; still write the one slide as a fallback. A caption marked (auto) only describes what is visible: never name an event, place or date from it):\n${photoLines}\n` : ''}`;
 
   // Trending slots search the web (server-side web search). If the search tool is refused, the drafts are written without it.
   const wantSearch = slots.some((s) => s.trending);
@@ -198,6 +198,24 @@ ${photoLines ? `\nEmmanuel's real photos (for an image post, set "photo" to one 
     return { ...d, series: s.series, platform: s.platform, format: format !== 'text' && !slides.length && !photo ? 'text' : format, slides, photo };
   });
   return { drafts, usage: response.usage, model: response.model };
+}
+
+// A caption for a new photo in the library: what is visible only. Used to pick photos for posts, never quoted as fact.
+export async function describePhoto({ apiKey, jpeg }) {
+  const client = new Anthropic({ apiKey });
+  const response = await client.beta.messages.create({
+    model: MODEL, max_tokens: 1000,
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    output_config: { effort: 'low' },
+    messages: [{ role: 'user', content: [
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } },
+      { type: 'text', text: 'This photo is from Emmanuel Ohanwe\'s own library, for choosing images for his posts. In one sentence of at most 25 words, describe what is visible: the setting, what is happening, the mood (for example: "A man speaking at a lectern to a seated audience in a large hall"). Do not guess names, places, events or dates. Reply with the sentence only.' },
+    ] }],
+  });
+  if (response.stop_reason === 'refusal') throw new Error('Claude declined to describe this photo');
+  const text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
+  if (!text) throw new Error('No caption came back');
+  return text.replace(/^["']|["']$/g, '').slice(0, 300);
 }
 
 // A visual for a draft that already exists (the control room's "Add a visual"): Claude writes the slides, the worker renders them.

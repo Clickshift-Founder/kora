@@ -19,19 +19,12 @@ const fs = require('fs');
 const path = require('path');
 const linkedin = require('./linkedin');
 const telegram = require('./telegram');
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
 const STATE = path.join(__dirname, 'state.json');   // { lastDraftDay, unsent: [draft ids waiting for Telegram] }
 const MEDIA = path.join(__dirname, 'media');
-// Emmanuel's real photos: server/photos/*.jpg|png, captions in server/photos/photos.json [{ "file": "abuja-talk.jpg", "caption": "Speaking at…" }].
-// Only real photos of him (never generated). A photo without a caption is not offered, so Kora can't guess what it shows.
-const PHOTOS = path.join(__dirname, 'photos');
-function photoLibrary() {
-  const list = readJson(path.join(PHOTOS, 'photos.json'), []);
-  return (Array.isArray(list) ? list : []).filter((p) => p && /^[\w.-]+\.(jpe?g|png)$/i.test(p.file || '') && String(p.caption || '').trim() && fs.existsSync(path.join(PHOTOS, p.file)))
-    .map((p) => ({ file: p.file, caption: String(p.caption).slice(0, 300) })).slice(0, 60);
-}
+const photos = require('./photos'); // the photo library (server/photos.js)
 
 function readEnv() {
   const out = {};
@@ -80,7 +73,7 @@ async function draft(sync, { count, extra, reason }) {
   if (!slots.length) { log('info', 'drafts', 'No drafts needed: every series is on target this week'); return 0; }
   log('info', 'drafts', `Writing ${slots.length} draft(s) (${reason})`, { slots: slots.map((s) => s.series) });
   const t0 = Date.now();
-  const out = await drafter.writeDrafts({ apiKey: env.ANTHROPIC_API_KEY, settings, recent: sync.recent, ideas: sync.ideas, slots, extra, photos: photoLibrary() });
+  const out = await drafter.writeDrafts({ apiKey: env.ANTHROPIC_API_KEY, settings, recent: sync.recent, ideas: sync.ideas, slots, extra, photos: photos.list() });
   const u = out.usage || {};
   log('info', 'drafts', `Claude wrote ${out.drafts.length} draft(s) in ${Math.round((Date.now() - t0) / 1000)} s`, { model: out.model, input: u.input_tokens, cached: u.cache_read_input_tokens, output: u.output_tokens });
 
@@ -104,9 +97,9 @@ async function draft(sync, { count, extra, reason }) {
 
 // One of Emmanuel's real photos as the post's image (copied, so the library file is never changed), with a preview in the control room.
 async function photoMedia(file, alt) {
-  const src = path.join(PHOTOS, path.basename(file));
+  const src = await photos.fileFor(file);
   const dir = path.join(MEDIA, `${Date.now()}-photo`); fs.mkdirSync(dir, { recursive: true });
-  const dest = path.join(dir, path.basename(file)); fs.copyFileSync(src, dest);
+  const dest = path.join(dir, path.basename(src)); fs.copyFileSync(src, dest);
   const mime = /\.png$/i.test(dest) ? 'image/png' : 'image/jpeg';
   const m = { kind: 'image', mime, file: dest, alt, photo: true };
   if (fs.statSync(dest).size <= 3e6) {
@@ -199,6 +192,18 @@ async function command(c, sync) {
   log(ok ? 'info' : 'warn', 'command', `${c.command}: ${result}`);
 }
 
+// New photos without a caption get one from Claude (what is visible only), a few per minute.
+async function captionNewPhotos() {
+  if (!env.ANTHROPIC_API_KEY) return;
+  const todo = photos.uncaptioned().slice(0, 3); if (!todo.length) return;
+  const drafter = await import('./drafter.mjs');
+  for (const f of todo) {
+    const caption = await drafter.describePhoto({ apiKey: env.ANTHROPIC_API_KEY, jpeg: await photos.preview(f) });
+    photos.setCaption(f, caption, true);
+    log('info', 'photos', `Captioned ${f}: ${caption}`);
+  }
+}
+
 // ── one cycle
 async function cycle() {
   env = readEnv();
@@ -217,6 +222,7 @@ async function cycle() {
     else await draft(sync, { count: s.drafts_per_day, reason: 'daily' }).catch((e) => log('error', 'drafts', `Drafting failed: ${e.message}`));
   }
   await sendUnsent(s);
+  await captionNewPhotos().catch((e) => log('warn', 'photos', `Captioning failed: ${e.message}`));
   // drafts approved, skipped or posted in the control room: their Telegram buttons close too
   if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) await telegram.settle(env, (ids) => call('worker/waiting', { ids }).then((r) => r.posts || [])).catch((e) => log('warn', 'telegram', `Could not update approved drafts: ${e.message}`));
   if (pending.length) { const batch = pending.splice(0, 100); await call('worker/logs', { logs: batch }).catch(() => pending.unshift(...batch)); }
