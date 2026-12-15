@@ -55,7 +55,9 @@ Google's console now calls this "Google Auth Platform" (left menu: Overview, Bra
    `https://www.googleapis.com/auth/youtube.upload` (or paste it under "Manually add scopes") → Update → Save.
 6. **Clients** → **Create client** → Application type: change "Web application" to **Desktop app** → name Kora → Create.
    (Desktop app needs no redirect URIs.) Copy the Client ID and Client secret from the box that opens.
-7. `.env`: `YT_CLIENT_ID=…` and `YT_CLIENT_SECRET=…`. Kora's YouTube build adds a one-time sign-in command (like LinkedIn's).
+7. `.env`: `YT_CLIENT_ID=…` and `YT_CLIENT_SECRET=…` (exact names, capitals; .env names are case-sensitive). Kora's YouTube
+   build adds a one-time sign-in command (like LinkedIn's). The "Advanced settings are available for verified apps" banner
+   on Settings can be ignored: verification is only needed for other people to sign in.
 8. Uploads from an unaudited app are private. After a first test upload, apply with the "YouTube API Services audit" form.
 
 ## TikTok
@@ -64,11 +66,25 @@ Google's console now calls this "Google Auth Platform" (left menu: Overview, Bra
 2. In the app, **Products → + Add products** → add **Login Kit** and **Content Posting API**. Only then do the scopes
    `user.info.basic`, `video.upload` and `video.publish` appear under **Scopes** (the list you saw before adding them doesn't
    have them). Tick those three; leave the others.
-3. App details: website `https://theemmanuelohanwe.com`, privacy `https://www.theemmanuelohanwe.com/privacy`, terms
-   `https://www.theemmanuelohanwe.com/terms`, category Social.
-   Leave the redirect URI until Kora's TikTok build gives it. Submit for review.
-4. `.env`: `TIKTOK_CLIENT_KEY=…` and `TIKTOK_CLIENT_SECRET=…`.
-5. Until TikTok approves the app, posts can only be private ("Only me").
+3. Basic information (2026-12-15, from the real form):
+   - App icon: `Desktop\Kora\brand\eo-monogram-1024.png` (1024×1024). Category: not Finance (Kora posts content; pick the
+     closest to social media / productivity).
+   - Description (120 max): `Kora posts Emmanuel Ohanwe's own videos to his own TikTok account, only after he approves each one.`
+   - All three URLs on the same host (`www`): terms `https://www.theemmanuelohanwe.com/terms`, privacy
+     `https://www.theemmanuelohanwe.com/privacy`, Web/Desktop URL `https://www.theemmanuelohanwe.com/`.
+   - **"This URL is not verified" is normal and part of the flow.** Click **Verify URL properties** → **Domain** →
+     `theemmanuelohanwe.com` → TikTok shows a TXT value → Cloudflare (the domain's DNS is there) → DNS → Add record:
+     Type TXT, Name `@`, Content = that value → Save → back in TikTok press **Verify**. One domain check covers all three URLs.
+4. Scopes: keep `user.info.basic`, `video.upload`, `video.publish`; **remove `user.info.profile`** (unused scopes delay review).
+5. Login Kit → Redirect URI → Desktop: `http://localhost:8766/callback/` (the one-time sign-in command, like LinkedIn's).
+   If TikTok refuses localhost, use `https://kora.theemmanuelohanwe.com/tiktok/callback` and tell Claude.
+6. Content Posting API: turn **Direct Post** on. Do **not** verify domains for `pull_by_url`: Kora uploads the file itself
+   (`push_by_file`), so that verification isn't needed.
+7. **Don't submit yet.** Review needs a demo video of the whole flow in the **Sandbox** (Developer Portal → Sandbox → add your
+   TikTok account as a target user). Order: save the app → Claude builds TikTok posting → you sign in against the sandbox,
+   post one approved draft, screen-record it on www.theemmanuelohanwe.com / kora. → upload that video → Submit.
+8. `.env`: `TIKTOK_CLIENT_KEY=…` and `TIKTOK_CLIENT_SECRET=…`.
+9. Until TikTok approves the app, posts can only be private ("Only me").
 
 ## Instagram
 

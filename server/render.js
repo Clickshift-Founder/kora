@@ -1,5 +1,5 @@
 // Renders Kora's visuals in Emmanuel's personal brand: quote cards, carousel slides (1080×1350) and short slide videos.
-// Text only, no likeness: real photos of Emmanuel are added by him, never generated.
+// No generated likeness: the only face is his own portrait logo (assets/eo-portrait-240.png, made from his real photo), small in the header.
 // Needs: sharp (npm), ffmpeg (apt), fonts Libre Baskerville + DM Sans in ~/.fonts (setup-agents-droplet.sh installs them).
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +10,10 @@ const W = 1080, H = 1350;
 const C = { camel: '#B08968', terra: '#C97B5C', espresso: '#3A2E28', cream: '#F5EFE6', deep: '#2A211C', muted: '#D9C9B8' };
 const SERIF = "'Libre Baskerville', Georgia, 'DejaVu Serif', serif";
 const SANS = "'DM Sans', 'DejaVu Sans', Arial, sans-serif";
+
+// His portrait logo (2026-12-15, Emmanuel: "my logo that has my face somewhere in the designs in a small size").
+let PORTRAIT = '';
+try { PORTRAIT = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'eo-portrait-240.png')).toString('base64'); } catch { /* fall back to the EO ring */ }
 
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
 // Greedy word wrap by an average glyph width (em fraction); good enough for these two fonts.
@@ -89,9 +93,10 @@ function slideSvg(slide, { index = 0, total = 1, series = '', dark, look } = {})
   <defs><radialGradient id="g" cx="85%" cy="8%" r="95%"><stop offset="0" stop-color="${L.glow}"/><stop offset=".6" stop-color="${L.bg}"/><stop offset="1" stop-color="${L.edge}"/></radialGradient></defs>
   <rect width="100%" height="100%" fill="url(#g)"/>
   ${motif(L.motif, L, index === 0)}
-  <g font-family="${SANS}"><circle cx="${pad + 30}" cy="140" r="30" fill="none" stroke="${L.line}" stroke-width="2"/>
-    <text x="${pad + 30}" y="150" text-anchor="middle" font-family="${SERIF}" font-size="26" fill="${L.accent}">EO</text>
-    <text x="${pad + 80}" y="150" font-size="26" font-weight="700" fill="${fg}">Emmanuel Ohanwe</text>
+  <g font-family="${SANS}">${PORTRAIT
+    ? `<clipPath id="pc"><circle cx="${pad + 40}" cy="140" r="44"/></clipPath><image href="${PORTRAIT}" x="${pad - 4}" y="96" width="88" height="88" clip-path="url(#pc)"/>`
+    : `<circle cx="${pad + 40}" cy="140" r="30" fill="none" stroke="${L.line}" stroke-width="2"/><text x="${pad + 40}" y="150" text-anchor="middle" font-family="${SERIF}" font-size="26" fill="${L.accent}">EO</text>`}
+    <text x="${pad + 104}" y="150" font-size="26" font-weight="700" fill="${fg}">Emmanuel Ohanwe</text>
     ${total > 1 ? `<text x="${W - pad}" y="150" text-anchor="end" font-size="26" fill="${sub}">${index + 1} / ${total}</text>` : ''}</g>
   ${kicker ? `<text x="${pad}" y="${headTop - 70}" font-family="${SANS}" font-size="26" font-weight="700" letter-spacing="5" fill="${L.accent}">${esc(kicker)}</text>` : ''}
   <text font-family="${SERIF}" font-size="${head.size}" fill="${fg}">${tspans(head.lines, pad, headTop + head.size * 0.85, head.size * 1.18)}</text>
