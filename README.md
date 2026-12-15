@@ -15,7 +15,7 @@ Rules that never change:
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.3.0, 2026-12-13)
+## What is built (worker 0.5.0, 2026-12-15)
 
 | Piece | State |
 | --- | --- |
@@ -25,8 +25,12 @@ Rules that never change:
 | Quote cards, carousels (1080×1350) and short text-slide videos in your personal brand; about 60 % of drafts get one, and any draft can get one with **Add a visual** | Built |
 | Telegram: each draft arrives with Approve / Skip; reply to it with new text to rewrite it; "is live" and failure messages. Sending /start (or **Send drafts to Telegram**) delivers every draft still waiting | Built |
 | LinkedIn: publish approved text, image, carousel and video posts at their time | Built |
+| Facebook Page: text, one photo, several photos in one post, video, as the Page (`server/facebook.js`) | Built 0.5.0 |
+| X: text (280, or long with X_LONG_POSTS=true), up to 4 images, video (`server/x.js`, OAuth 1.0a) | Built 0.5.0 |
+| Visual looks: cream, sand, blush, camel and espresso, with background illustrations (sun, waves, arches, blobs, rings); one look per post, varied across the feed | Built 0.5.0 |
+| Photos: a photo sent to the Telegram bot is saved; its message text is the caption; with no text, Claude writes a what-is-visible caption (marked auto) | Built 0.4.1 |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
-| X, Facebook Page, Instagram, TikTok, YouTube publishing | Not built (post by hand, then "I posted it by hand"). Each needs its own developer app; see "Other platforms" below |
+| Instagram, TikTok, YouTube publishing | Not built (post by hand, then "I posted it by hand"). Each needs its own developer app; see "Other platforms" below |
 
 ## First setup on the droplet
 

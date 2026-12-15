@@ -1,0 +1,97 @@
+// X (Twitter) publishing for Kora: text, up to 4 images, or a video, as Emmanuel (API v2, OAuth 1.0a user context).
+// Needs X_API_KEY, X_API_SECRET (the app's consumer keys) and X_ACCESS_TOKEN, X_ACCESS_SECRET (Emmanuel's, generated with
+// Read and write permission). See docs/CONNECT.md. Posts over 280 characters need X Premium: set X_LONG_POSTS=true if he has it.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const API = 'https://api.x.com/2';
+const enc = (s) => encodeURIComponent(String(s)).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+
+// OAuth 1.0a header. JSON and multipart bodies are not part of the signature; query parameters are.
+function authHeader(env, method, url) {
+  const u = new URL(url);
+  const oauth = {
+    oauth_consumer_key: env.X_API_KEY, oauth_nonce: crypto.randomBytes(16).toString('hex'), oauth_signature_method: 'HMAC-SHA1',
+    oauth_timestamp: String(Math.floor(Date.now() / 1000)), oauth_token: env.X_ACCESS_TOKEN, oauth_version: '1.0',
+  };
+  const params = [...Object.entries(oauth), ...u.searchParams.entries()].map(([k, v]) => [enc(k), enc(v)]).sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : 1) : a[0] < b[0] ? -1 : 1));
+  const base = [method.toUpperCase(), enc(u.origin + u.pathname), enc(params.map(([k, v]) => `${k}=${v}`).join('&'))].join('&');
+  oauth.oauth_signature = crypto.createHmac('sha1', `${enc(env.X_API_SECRET)}&${enc(env.X_ACCESS_SECRET)}`).update(base).digest('base64');
+  return 'OAuth ' + Object.entries(oauth).map(([k, v]) => `${enc(k)}="${enc(v)}"`).join(', ');
+}
+
+async function call(env, method, url, { json, form } = {}) {
+  const headers = { Authorization: authHeader(env, method, url) };
+  if (json) headers['Content-Type'] = 'application/json';
+  const r = await fetch(url, { method, headers, body: json ? JSON.stringify(json) : form, signal: AbortSignal.timeout(300000) });
+  const t = await r.text().catch(() => '');
+  let j = {}; try { j = t ? JSON.parse(t) : {}; } catch (_) {}
+  if (!r.ok) throw new Error(`X ${r.status} on ${new URL(url).pathname}: ${String(j.detail || j.title || j.errors?.[0]?.message || t).slice(0, 300)}`);
+  return j;
+}
+
+function account(env) {
+  const ok = !!(env.X_API_KEY && env.X_API_SECRET && env.X_ACCESS_TOKEN && env.X_ACCESS_SECRET);
+  return { platform: 'x', connected: ok, handle: null, token_expires_at: null, can_publish: ok, can_read_metrics: false,
+    last_error: ok ? null : 'X keys missing: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET in .env (docs/CONNECT.md, X)' };
+}
+
+async function whoami(env) {
+  const j = await call(env, 'GET', `${API}/users/me`);
+  return j.data?.username ? '@' + j.data.username : 'connected';
+}
+
+async function uploadImage(env, file, alt) {
+  const f = new FormData();
+  f.append('media', new Blob([fs.readFileSync(file)], { type: file.endsWith('.png') ? 'image/png' : 'image/jpeg' }), path.basename(file));
+  f.append('media_category', 'tweet_image');
+  const j = await call(env, 'POST', `${API}/media/upload`, { form: f });
+  const id = j.data?.id || j.media_id_string;
+  if (!id) throw new Error('X did not return a media id');
+  if (alt) await call(env, 'POST', `${API}/media/metadata`, { json: { id, metadata: { alt_text: { text: String(alt).slice(0, 1000) } } } }).catch(() => {});
+  return id;
+}
+
+// Chunked upload (initialize → append 4 MB parts → finalize → wait while X processes).
+async function uploadVideo(env, file) {
+  const data = fs.readFileSync(file);
+  const init = await call(env, 'POST', `${API}/media/upload/initialize`, { json: { media_type: 'video/mp4', total_bytes: data.length, media_category: 'tweet_video' } });
+  const id = init.data?.id;
+  if (!id) throw new Error('X did not start the video upload');
+  const CHUNK = 4 * 1024 * 1024;
+  for (let i = 0, seg = 0; i < data.length; i += CHUNK, seg++) {
+    const f = new FormData();
+    f.append('media', new Blob([data.subarray(i, i + CHUNK)], { type: 'application/octet-stream' }), 'chunk');
+    f.append('segment_index', String(seg));
+    await call(env, 'POST', `${API}/media/upload/${id}/append`, { form: f });
+  }
+  let s = await call(env, 'POST', `${API}/media/upload/${id}/finalize`, { json: {} });
+  for (let n = 0; n < 40 && s.data?.processing_info && !['succeeded', 'failed'].includes(s.data.processing_info.state); n++) {
+    await new Promise((r) => setTimeout(r, Math.min(10, s.data.processing_info.check_after_secs || 3) * 1000));
+    s = await call(env, 'GET', `${API}/media/upload?command=STATUS&media_id=${id}`);
+  }
+  if (s.data?.processing_info?.state === 'failed') throw new Error('X could not process the video; nothing was posted');
+  return id;
+}
+
+// post: { body, format, media: [{ file, kind, alt }] }. Returns { external_id, external_url }.
+async function publish(env, post) {
+  const text = String(post.body || '').trim();
+  if ([...text].length > 280 && env.X_LONG_POSTS !== 'true') throw new Error(`This post is ${[...text].length} characters; X allows 280 without Premium. Shorten it in the control room, or set X_LONG_POSTS=true if the account has Premium`);
+  const files = (post.media || []).filter((m) => m.file && fs.existsSync(m.file));
+  if (post.format !== 'text' && !files.length) throw new Error('The media files for this post are not on the droplet any more; post it by hand');
+  let media_ids = [];
+  if (post.format === 'video') {
+    const v = files.find((m) => m.kind === 'video');
+    if (!v) throw new Error('No video file for this post');
+    media_ids = [await uploadVideo(env, v.file)];
+  } else {
+    for (const m of files.filter((x) => x.kind === 'image').slice(0, 4)) media_ids.push(await uploadImage(env, m.file, m.alt || post.alt_text));
+  }
+  const j = await call(env, 'POST', `${API}/tweets`, { json: { text, ...(media_ids.length ? { media: { media_ids } } : {}) } });
+  const id = j.data?.id;
+  return { external_id: id || null, external_url: id ? `https://x.com/i/web/status/${id}` : null };
+}
+
+module.exports = { account, whoami, publish, _authHeader: authHeader };

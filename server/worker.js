@@ -9,17 +9,22 @@
 //   KORA_WORKER_TOKEN=...        control room → Security → Worker token
 //   ANTHROPIC_API_KEY=...        for drafting (console.anthropic.com → API keys)
 //   LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, then linkedin-token.js writes LINKEDIN_ACCESS_TOKEN, LINKEDIN_TOKEN_EXPIRES, LINKEDIN_PERSON_URN
+//   FB_PAGE_ID, FB_PAGE_TOKEN    Facebook Page posting (docs/CONNECT.md)
+//   X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET   X posting (docs/CONNECT.md); X_LONG_POSTS=true only with Premium
 //   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID   (a new bot from @BotFather) for approvals on your phone
 //   DRAFT_TIME=07:00             (optional) when the daily drafts are written, Abuja time
 //
-// Not built yet (the logs say so instead of pretending): publishing to X, Facebook, Instagram, TikTok and YouTube (post those by
+// Not built yet (the logs say so instead of pretending): publishing to Instagram, TikTok and YouTube (post those by
 // hand and mark them posted), and reading numbers (LinkedIn does not share personal post numbers with apps; type them in).
 
 const fs = require('fs');
 const path = require('path');
 const linkedin = require('./linkedin');
+const facebook = require('./facebook');
+const xapi = require('./x');
+const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi } };
 const telegram = require('./telegram');
-const VERSION = '0.4.1';
+const VERSION = '0.5.0';
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
 const STATE = path.join(__dirname, 'state.json');   // { lastDraftDay, unsent: [draft ids waiting for Telegram] }
@@ -150,16 +155,17 @@ async function sendUnsent(settings) {
 
 // ── publishing
 async function publish(post) {
-  if (post.platform !== 'linkedin') return report({ id: post.id, ok: false, error: `Posting to ${post.platform} is not built yet. Post it by hand, then tap “I posted it by hand”.` });
-  const acct = linkedin.account(env);
-  if (!acct.connected) return report({ id: post.id, ok: false, error: acct.last_error || 'LinkedIn is not connected' });
+  const p = PUBLISHERS[post.platform];
+  if (!p) return report({ id: post.id, ok: false, error: `Posting to ${post.platform} is not built yet. Post it by hand, then tap “I posted it by hand”.` });
+  const acct = p.mod.account(env);
+  if (!acct.connected) return report({ id: post.id, ok: false, error: acct.last_error || `${p.name} is not connected` });
   try {
-    const out = await linkedin.publish(env, post);
+    const out = await p.mod.publish(env, post);
     await report({ id: post.id, ok: true, ...out });
-    log('info', 'publish', `#${post.id} is live on LinkedIn`, out);
-    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `#${post.id} is live on LinkedIn${out.external_url ? ': ' + out.external_url : ''}`).catch(() => {});
+    log('info', 'publish', `#${post.id} is live on ${p.name}`, out);
+    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `#${post.id} is live on ${p.name}${out.external_url ? ': ' + out.external_url : ''}`).catch(() => {});
   } catch (e) {
-    // LinkedIn answered with an error before the post was created, so nothing went out: report failed (a person decides whether to retry)
+    // The platform answered with an error before the post was created, so nothing went out: report failed (a person decides whether to retry)
     await report({ id: post.id, ok: false, error: e.message });
     if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `#${post.id} could not be posted: ${e.message}`).catch(() => {});
   }
@@ -168,7 +174,14 @@ async function publish(post) {
 async function command(c, sync) {
   let ok = true, result = '';
   try {
-    if (c.command === 'check_accounts') result = env.LINKEDIN_ACCESS_TOKEN ? 'LinkedIn: ' + (await linkedin.whoami(env)) : 'LinkedIn: no token yet';
+    if (c.command === 'check_accounts') {
+      const lines = [];
+      for (const { name, mod } of Object.values(PUBLISHERS)) {
+        const a = mod.account(env);
+        lines.push(name + ': ' + (a.connected ? await mod.whoami(env).catch((e) => 'not working: ' + e.message) : a.last_error));
+      }
+      result = lines.join(' · ');
+    }
     else if (c.command === 'telegram_test') { await telegram.send(env, 'Kora: test message from the agents droplet.'); result = 'Sent'; }
     else if (c.command === 'draft_now') {
       const n = await draft(sync, { count: Math.min(6, Number(c.args?.count) || sync.settings.drafts_per_day || 3), extra: c.args?.note, reason: 'asked from the control room' });
@@ -209,7 +222,7 @@ async function cycle() {
   env = readEnv();
   if (!env.KORA_WORKER_TOKEN) { console.log('KORA_WORKER_TOKEN is missing from .env (control room → Security → Worker token).'); return; }
   await flushOutbox();
-  const sync = await call('worker/sync', { worker: 'agents', version: VERSION, info: { node: process.version, uptime_s: Math.round(process.uptime()), mem_mb: Math.round(process.memoryUsage().rss / 1048576), drafting: !!env.ANTHROPIC_API_KEY, telegram: !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) }, accounts: [linkedin.account(env)] });
+  const sync = await call('worker/sync', { worker: 'agents', version: VERSION, info: { node: process.version, uptime_s: Math.round(process.uptime()), mem_mb: Math.round(process.memoryUsage().rss / 1048576), drafting: !!env.ANTHROPIC_API_KEY, telegram: !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) }, accounts: Object.values(PUBLISHERS).map(({ mod }) => mod.account(env)) });
   for (const c of sync.commands || []) await command(c, sync);
   for (const p of sync.due || []) await publish(p);
 
