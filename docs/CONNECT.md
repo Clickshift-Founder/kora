@@ -76,8 +76,8 @@ Google's console now calls this "Google Auth Platform" (left menu: Overview, Bra
      `theemmanuelohanwe.com` → TikTok shows a TXT value → Cloudflare (the domain's DNS is there) → DNS → Add record:
      Type TXT, Name `@`, Content = that value → Save → back in TikTok press **Verify**. One domain check covers all three URLs.
 4. Scopes: keep `user.info.basic`, `video.upload`, `video.publish`; **remove `user.info.profile`** (unused scopes delay review).
-5. Login Kit → Redirect URI → Desktop: `http://localhost:8766/callback/` (the one-time sign-in command, like LinkedIn's).
-   If TikTok refuses localhost, use `https://kora.theemmanuelohanwe.com/tiktok/callback` and tell Claude.
+5. Platforms: tick **Web** (untick Desktop). Login Kit → Redirect URI → Web: `https://kora.theemmanuelohanwe.com/tiktok/callback`.
+   You connect TikTok from a button in the control room, so the review video shows it on your own site.
 6. Content Posting API: turn **Direct Post** on. Do **not** verify domains for `pull_by_url`: Kora uploads the file itself
    (`push_by_file`), so that verification isn't needed.
 7. **Don't submit yet.** Review needs a demo video of the whole flow in the **Sandbox** (Developer Portal → Sandbox → add your
