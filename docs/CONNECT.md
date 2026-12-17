@@ -86,11 +86,19 @@ Google's console now calls this "Google Auth Platform" (left menu: Overview, Bra
    You connect TikTok from a button in the control room, so the review video shows it on your own site.
 6. Content Posting API: turn **Direct Post** on. Do **not** verify domains for `pull_by_url`: Kora uploads the file itself
    (`push_by_file`), so that verification isn't needed.
-7. **Don't submit yet.** Review needs a demo video of the whole flow in the **Sandbox** (Developer Portal → Sandbox → add your
-   TikTok account as a target user). Order: save the app → Claude builds TikTok posting → you sign in against the sandbox,
-   post one approved draft, screen-record it on www.theemmanuelohanwe.com / kora. → upload that video → Submit.
-8. `.env`: `TIKTOK_CLIENT_KEY=…` and `TIKTOK_CLIENT_SECRET=…`.
-9. Until TikTok approves the app, posts can only be private ("Only me").
+7. **Test in the Sandbox (built in worker 0.7.0).** Developer Portal → top toggle **Sandbox** → create a sandbox → in it set the
+   same Web redirect URI (`https://kora.theemmanuelohanwe.com/tiktok/callback`), the same products and scopes → **Target users** →
+   add your TikTok account. Copy the **sandbox** Client key and Client secret.
+8. Droplet `.env`: `TIKTOK_CLIENT_KEY=…` and `TIKTOK_CLIENT_SECRET=…` (the sandbox pair now; swap to the Production pair after
+   approval and press Connect again) → `pm2 restart kora --update-env`.
+9. Control room → **Accounts** → TikTok → **Connect TikTok** (it appears once the worker has the client key) → TikTok asks you
+   to approve Kora → you land back in the control room → within a minute Recent commands says "TikTok connected as …".
+   Then **Settings** → switch **TikTok** on. Up to 3 video drafts a week go to TikTok (after YouTube's 3).
+10. Until TikTok approves the app, Kora posts as **Only me**; Telegram tells you, and you make it public in the TikTok app.
+11. **The review video** (Snipping Tool → Record, Win + Shift + R), one take: the control room at kora.theemmanuelohanwe.com →
+   Accounts → Connect TikTok → TikTok's consent screen showing the three permissions → back in Kora, connected → open a
+   TikTok video draft → Approve → Post now → open TikTok and show the video on your profile. Save as mp4 under 50 MB, replace
+   the placeholder video in App review, then **Submit for review**.
 
 ## Instagram
 

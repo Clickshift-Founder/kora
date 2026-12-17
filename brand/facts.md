@@ -44,6 +44,47 @@ If a post needs a fact that is not here, write the post without it, or say in th
 - **ClickShift**: his solutions company. On his own accounts he may say ClickShift **built** Kobocent; never that it runs it.
   Never put Kobocent and ClickShift in the same post.
 
+## Kobocent: what it does (for Build notes and Money truths; added 2026-12-17)
+- Crypto is the rail, not the point: people see naira and dollars; stablecoins move underneath.
+- Add money: each verified user gets their own naira account number (BVN or NIN once); a bank transfer to it becomes USDC.
+- Send to any Nigerian bank, pay bills, airtime, data and electricity, withdraw to a bank: payments land in seconds.
+- Pay from any balance: USDC or USDT on Solana, or USDT, USDC, ETH, BNB or POL on Ethereum, BNB Chain, Polygon or Arbitrum.
+  Kobocent handles the network behind the scenes; no bridging needed to spend.
+- Gasless for payments: Kobocent covers the network fee on payments, withdrawals, bills and stablecoin sends, so nobody
+  has to buy a gas coin first.
+- Swaps and bridges across Solana, Ethereum, BNB Chain, Polygon and Arbitrum; the user sees the exact amount before confirming.
+- Account protection: a user can freeze their account in seconds if a phone is lost; after an unfreeze, money can only go to
+  places they had paid before for 24 hours. Keys: "Your keys are encrypted, and only you can trigger a transaction."
+- Cashback: 0.2% on withdrawals, transfers and bills, spent at checkout against the fee.
+- One account on the web app (kobocent.com, installable on a phone) and on Telegram (@kobocentbot); Kobo Pal answers questions.
+- Sending abroad is being prepared with a licensed partner: do not say it is live, and never name the partner.
+
+## Kobocent: build hurdles overcome (true stories, told as lessons; no partner or provider names)
+- Silent failures are infrastructure first: deposits once stopped arriving with no error because a domain had expired, so
+  payment notices never reached the server. Lesson: when nothing fails loudly, check the plumbing before the code.
+- "Queued is not paid": a bank transfer once showed a receipt while the bank had only queued it. Since then a payment stays
+  "processing" until the bank gives a final answer.
+- Never call a payment failed before asking the chain: a blockchain node passed every health check but dropped live
+  confirmations, so successful swaps looked failed. Now every confirmation is checked directly and retries move to another node.
+- Hidden fixed fees: a cross-chain bridge charged a fixed fee in the native coin on top of everything, so "send the maximum"
+  kept failing until the fee was reserved first.
+- Gasless by design: users kept getting stuck holding USDT with no coin to pay the network fee, so Kobocent now pays it.
+- Testing with real money: every money feature is tested live with small amounts before users get it.
+
+## Automation work (describe clients by sector and city, never by company name)
+- Since 2023, technical automations and product lead for an edtech running programmes in five countries: an AI admissions
+  review workflow with a human checkpoint cut manual review time by 60%+; automated graduation checks and letters; a
+  peer-review platform used by 400+ students; a Zoom-to-Drive pipeline saving ₦1M+ a year; technical lead on programmes
+  funded by the World Bank, UN Women and UK FCDO reaching 3,386 women entrepreneurs.
+- A Dubai fintech (2024–2025): payment detection across USD, EUR, GBP and NGN, and wallet and FX routing automation that cut
+  manual reconciliation by about 60%.
+- A Canadian enterprise IT consultancy (2025): AI lead scoring and routing that replaced 3–5 hours of manual review per lead;
+  a two-way CRM sync: 65% less pre-sales review time, 40% more onboarding capacity with no added headcount.
+- A California manufacturer (2024): lead routing that improved lead response time by 85%.
+- A London proptech (2022–2023): a CRM built from scratch; lead qualification workflows cut manual sales effort by about 40%.
+- QuantumHire: a multi-agent AI platform he built (seven agents) that finds jobs, tailors CVs and applies after the user approves.
+- Tools he uses: Make, Zapier, n8n, HubSpot, Salesforce, Airtable, Claude and OpenAI APIs, Python, Node.js, PostgreSQL.
+
 ## Never
 - Never write "non-custodial", "bank-grade", "Building on Solana", "Solana wallet", "trading bot". Payments land "in seconds".
 - Never publish bridge fee rates. Never name Kobocent's payments partner. No promised returns, no trading calls.

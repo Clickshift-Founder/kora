@@ -15,7 +15,7 @@ Rules that never change:
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.6.0, 2026-12-17)
+## What is built (worker 0.7.0, 2026-12-17)
 
 | Piece | State |
 | --- | --- |
@@ -30,6 +30,9 @@ Rules that never change:
 | Visual looks: cream, sand, blush, camel and espresso, with background illustrations (sun, waves, arches, blobs, rings); one look per post, varied across the feed | Built 0.5.0 |
 | Portrait logo, small, in every slide header (`server/assets/eo-portrait-240.png`) | Built 0.5.1 |
 | YouTube Shorts: slide videos uploaded to the channel (`server/youtube.js`, one-time sign-in `server/youtube-token.js`); about 3 video slots a week go to YouTube | Built 0.6.0 |
+| TikTok: Connect button in the control room (Login Kit, web), video posting by file upload with creator-info check and status polling (`server/tiktok.js`); Only me until approved | Built 0.7.0 |
+| Key days: holidays and industry days (`server/days.js`); a day 0–2 days away gets one extra image post, faith days in Sunday | Built 0.7.0 |
+| Facts: Kobocent features, build hurdles, automation work by sector (`brand/facts.md`) | 0.7.0 |
 | Photos: a photo sent to the Telegram bot is saved; its message text is the caption; with no text, Claude writes a what-is-visible caption (marked auto) | Built 0.4.1 |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
 | Instagram, TikTok, YouTube publishing | Not built (post by hand, then "I posted it by hand"). Each needs its own developer app; see "Other platforms" below |

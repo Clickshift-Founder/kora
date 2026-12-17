@@ -23,9 +23,11 @@ const linkedin = require('./linkedin');
 const facebook = require('./facebook');
 const xapi = require('./x');
 const youtube = require('./youtube');
-const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube } };
+const tiktok = require('./tiktok');
+const days = require('./days');
+const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube }, tiktok: { name: 'TikTok', mod: tiktok } };
 const telegram = require('./telegram');
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
 const STATE = path.join(__dirname, 'state.json');   // { lastDraftDay, unsent: [draft ids waiting for Telegram] }
@@ -42,6 +44,13 @@ function readEnv() {
   return out;
 }
 let env = readEnv();
+// Writes keys into .env (mode 600) and reloads env. Used by TikTok's connect and token refresh; values are never logged.
+function saveEnv(updates) {
+  const lines = fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/).filter((l) => l.trim()) : [];
+  const keep = lines.filter((l) => !Object.keys(updates).some((k) => l.startsWith(k + '=')));
+  fs.writeFileSync(ENV_FILE, [...keep, ...Object.entries(updates).map(([k, v]) => `${k}=${v}`)].join('\n') + '\n', { mode: 0o600 });
+  env = readEnv();
+}
 const API = () => (env.KORA_API || 'https://kora.theemmanuelohanwe.com/api/kora').replace(/\/+$/, '');
 const pending = [];
 const log = (level, scope, message, data) => { pending.push({ at: Date.now(), level, scope, message: String(message).slice(0, 1900), data }); console.log(new Date().toISOString(), level, scope, message); };
@@ -76,6 +85,12 @@ async function draft(sync, { count, extra, reason }) {
   const drafter = await import('./drafter.mjs');
   const settings = sync.settings;
   const slots = drafter.planSlots(settings, sync.recent, count);
+  // A holiday or key day 0–2 days away gets one extra designed post, once (server/days.js).
+  const done = new Set(readJson(STATE, {}).days_done || []);
+  const on = (p) => settings.platforms?.[p]?.enabled;
+  const day = days.upcoming(today(), 2).find((d) => !done.has(d.key));
+  if (day) slots.push({ slot: slots.length + 1, series: day.kind === 'faith' ? 'sunday' : 'other', formats: ['image'], day,
+    platform: day.kind === 'industry' ? (on('linkedin') ? 'linkedin' : 'facebook') : (on('facebook') ? 'facebook' : 'linkedin') });
   if (!slots.length) { log('info', 'drafts', 'No drafts needed: every series is on target this week'); return 0; }
   log('info', 'drafts', `Writing ${slots.length} draft(s) (${reason})`, { slots: slots.map((s) => s.series) });
   const t0 = Date.now();
@@ -97,7 +112,9 @@ async function draft(sync, { count, extra, reason }) {
     ready.push({ platform: d.platform, series: d.series, format: d.format, title: d.title, body: d.body, note: d.note, idea_id: d.idea_id || null, media });
   }
   const { ids } = await call('worker/drafts', { drafts: ready }, 60000);
-  const st = readJson(STATE, {}); st.unsent = [...(st.unsent || []), ...ids.map((id, i) => ({ id, ...ready[i] }))]; writeJson(STATE, st);
+  const st = readJson(STATE, {}); st.unsent = [...(st.unsent || []), ...ids.map((id, i) => ({ id, ...ready[i] }))];
+  if (day) st.days_done = [...(st.days_done || []), day.key].slice(-100);
+  writeJson(STATE, st);
   return ids.length;
 }
 
@@ -161,7 +178,7 @@ async function publish(post) {
   const acct = p.mod.account(env);
   if (!acct.connected) return report({ id: post.id, ok: false, error: acct.last_error || `${p.name} is not connected` });
   try {
-    const out = await p.mod.publish(env, post);
+    const out = await p.mod.publish(env, post, { onSave: saveEnv });
     const { note, ...ids } = out; // note is for Telegram only
     await report({ id: post.id, ok: true, ...ids });
     log('info', 'publish', `#${post.id} is live on ${p.name}`, out);
@@ -180,9 +197,16 @@ async function command(c, sync) {
       const lines = [];
       for (const { name, mod } of Object.values(PUBLISHERS)) {
         const a = mod.account(env);
-        lines.push(name + ': ' + (a.connected ? await mod.whoami(env).catch((e) => 'not working: ' + e.message) : a.last_error));
+        lines.push(name + ': ' + (a.connected ? await mod.whoami(env, saveEnv).catch((e) => 'not working: ' + e.message) : a.last_error));
       }
       result = lines.join(' · ');
+    }
+    else if (c.command === 'tiktok_connect') {
+      // The one-time code from TikTok's callback (control room → Connect TikTok). Never logged; useless without the secret.
+      if (!env.TIKTOK_CLIENT_KEY || !env.TIKTOK_CLIENT_SECRET) throw new Error('Put TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET in .env first');
+      const r = await tiktok.connect(env, String(c.args?.code || ''));
+      saveEnv(r.save);
+      result = `TikTok connected as ${r.name}. Posting permission: ${r.canPost ? 'yes' : 'NO (tick video.publish in the TikTok app)'}`;
     }
     else if (c.command === 'telegram_test') { await telegram.send(env, 'Kora: test message from the agents droplet.'); result = 'Sent'; }
     else if (c.command === 'draft_now') {
@@ -224,7 +248,7 @@ async function cycle() {
   env = readEnv();
   if (!env.KORA_WORKER_TOKEN) { console.log('KORA_WORKER_TOKEN is missing from .env (control room → Security → Worker token).'); return; }
   await flushOutbox();
-  const sync = await call('worker/sync', { worker: 'agents', version: VERSION, info: { node: process.version, uptime_s: Math.round(process.uptime()), mem_mb: Math.round(process.memoryUsage().rss / 1048576), drafting: !!env.ANTHROPIC_API_KEY, telegram: !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) }, accounts: Object.values(PUBLISHERS).map(({ mod }) => mod.account(env)) });
+  const sync = await call('worker/sync', { worker: 'agents', version: VERSION, info: { node: process.version, uptime_s: Math.round(process.uptime()), mem_mb: Math.round(process.memoryUsage().rss / 1048576), drafting: !!env.ANTHROPIC_API_KEY, telegram: !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID), tiktok_client_key: env.TIKTOK_CLIENT_KEY || null }, accounts: Object.values(PUBLISHERS).map(({ mod }) => mod.account(env)) });
   for (const c of sync.commands || []) await command(c, sync);
   for (const p of sync.due || []) await publish(p);
 

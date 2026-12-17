@@ -118,6 +118,9 @@ export function planSlots(settings, recent, count) {
   // its weekly share (3, or settings.platforms.youtube.per_week if that is ever added); the rest stay on the series' own platform.
   let ytWeek = week.filter((p) => p.platform === 'youtube').length;
   const ytTarget = Number(settings.platforms?.youtube?.per_week) || 3;
+  // TikTok (2026-12-17) the same way: videos only, up to 3 a week, after YouTube has its share.
+  let ttWeek = week.filter((p) => p.platform === 'tiktok').length;
+  const ttTarget = Number(settings.platforms?.tiktok?.per_week) || 3;
   const slots = [];
   for (const w of wants) {
     if (slots.length >= count) break;
@@ -129,8 +132,11 @@ export function planSlots(settings, recent, count) {
     let formats = wantVisual ? [pickVisual()] : ['text'];
     let to = platform;
     if (formats[0] === 'video' && enabledPlatforms.includes('youtube') && ytWeek < ytTarget) { to = 'youtube'; ytWeek++; }
+    else if (formats[0] === 'video' && enabledPlatforms.includes('tiktok') && ttWeek < ttTarget) { to = 'tiktok'; ttWeek++; }
+    if (to === 'tiktok' && formats[0] !== 'video') formats = options.includes('video') ? ['video'] : formats;
+    if (to === 'tiktok' && formats[0] !== 'video') to = (SERIES_PLATFORMS[w.series] || ['linkedin']).find((p) => !['youtube', 'tiktok'].includes(p) && enabledPlatforms.includes(p)) || 'linkedin';
     if (to === 'youtube' && formats[0] !== 'video') formats = options.includes('video') ? ['video'] : formats;
-    if (to === 'youtube' && formats[0] !== 'video') to = (SERIES_PLATFORMS[w.series] || ['linkedin']).find((p) => p !== 'youtube' && enabledPlatforms.includes(p)) || 'linkedin';
+    if (to === 'youtube' && formats[0] !== 'video') to = (SERIES_PLATFORMS[w.series] || ['linkedin']).find((p) => !['youtube', 'tiktok'].includes(p) && enabledPlatforms.includes(p)) || 'linkedin';
     total++; if (formats[0] !== 'text') visuals++;
     slots.push({ slot: slots.length + 1, series: w.series, platform: to, formats });
   }
@@ -148,7 +154,7 @@ export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extr
     return `- #${p.id} ${p.series} on ${p.platform} (${p.status}${nums}): ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 220)}`;
   }).join('\n') || '(none yet)';
   const ideaLines = (ideas || []).map((i) => `- idea ${i.id}${i.series ? ` [${i.series}]` : ''}: ${String(i.text).replace(/\s+/g, ' ').slice(0, 600)}`).join('\n') || '(none)';
-  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.trending ? ' — TRENDING: about this week\'s news' : ''}`).join('\n');
+  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.trending ? ' — TRENDING: about this week\'s news' : ''}${s.day ? ` — DAY: ${s.day.name} on ${s.day.date}. Angle: ${s.day.angle} Mark the day in his voice as a thought leader; the image card names the day. Nothing that is not in the facts. The note starts \"Schedule for ${s.day.date}\".` : ''}`).join('\n');
   const photoLines = (photos || []).map((p) => `- ${p.file}: ${p.caption}${p.auto ? ' (auto)' : ''}`).join('\n');
 
   const user = `Today is ${weekday()}, ${lagosDate()} (Abuja).
