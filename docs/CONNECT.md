@@ -42,7 +42,7 @@ Never paste a token into a chat or a screenshot; if one was shown, generate a ne
    `X_LONG_POSTS=true`. The free API tier allows about 500 posts a month, far more than Kora drafts.
 5. Control room → Accounts → **Check accounts**: it should say "X: @yourhandle".
 
-## YouTube (Shorts)
+## YouTube (Shorts) (built in worker 0.6.0: slide videos as Shorts)
 
 Google's console now calls this "Google Auth Platform" (left menu: Overview, Branding, Audience, Clients, Data Access).
 1. console.cloud.google.com → top bar project picker → **New project** "Kora" → Create, and select it.
@@ -55,10 +55,16 @@ Google's console now calls this "Google Auth Platform" (left menu: Overview, Bra
    `https://www.googleapis.com/auth/youtube.upload` (or paste it under "Manually add scopes") → Update → Save.
 6. **Clients** → **Create client** → Application type: change "Web application" to **Desktop app** → name Kora → Create.
    (Desktop app needs no redirect URIs.) Copy the Client ID and Client secret from the box that opens.
-7. `.env`: `YT_CLIENT_ID=…` and `YT_CLIENT_SECRET=…` (exact names, capitals; .env names are case-sensitive). Kora's YouTube
-   build adds a one-time sign-in command (like LinkedIn's). The "Advanced settings are available for verified apps" banner
-   on Settings can be ignored: verification is only needed for other people to sign in.
-8. Uploads from an unaudited app are private. After a first test upload, apply with the "YouTube API Services audit" form.
+7. `.env`: `YT_CLIENT_ID=…` and `YT_CLIENT_SECRET=…` (exact names, capitals). The "Advanced settings are available for
+   verified apps" banner can be ignored: verification only matters for other people signing in.
+8. **Sign in once (built in worker 0.6.0):** on the droplet `cd ~/kora/server && node youtube-token.js`. Open the link it prints on
+   your laptop, pick the Google account (and channel) that owns YouTube, tap **Advanced → Go to Kora** → Continue. The browser
+   lands on a `127.0.0.1` page that won't load: copy that whole address and paste it into the droplet. Type your channel name
+   when asked. Then `pm2 restart kora --update-env` → control room → Accounts → **Check accounts** (shows "upload permission: yes").
+   The sign-in lasts while the app stays In production; if Check accounts ever says it ended, run the script again.
+9. Control room → Settings → switch **YouTube** on. Kora then sends up to 3 slide videos a week to YouTube (the rest of the week's videos stay on LinkedIn / Facebook).
+   Uploads from an unaudited app stay **private**: Kora tells you in Telegram, and you make each one public in YouTube Studio.
+   After a first upload, apply with the "YouTube API Services audit" form so uploads can go public by themselves.
 
 ## TikTok
 

@@ -114,6 +114,10 @@ export function planSlots(settings, recent, count) {
   // Kora decides which slots get one, so it does not quietly default to text every time.
   const week = (recent || []).filter((p) => Number(p.created_at) > weekAgo && p.status !== 'skipped');
   let visuals = week.filter((p) => p.format && p.format !== 'text').length, total = week.length;
+  // YouTube (2026-12-17): takes video only. A slot that comes out as a video goes to YouTube while it has had fewer than
+  // its weekly share (3, or settings.platforms.youtube.per_week if that is ever added); the rest stay on the series' own platform.
+  let ytWeek = week.filter((p) => p.platform === 'youtube').length;
+  const ytTarget = Number(settings.platforms?.youtube?.per_week) || 3;
   const slots = [];
   for (const w of wants) {
     if (slots.length >= count) break;
@@ -122,9 +126,13 @@ export function planSlots(settings, recent, count) {
     const visualOptions = options.filter((x) => x !== 'text');
     const wantVisual = visualOptions.length && platform !== 'x' && (total === 0 ? slots.length % 4 !== 3 : visuals / total < 0.75);
     const pickVisual = () => visualOptions[(total + slots.length) % visualOptions.length];
-    const formats = wantVisual ? [pickVisual()] : ['text'];
-    total++; if (wantVisual) visuals++;
-    slots.push({ slot: slots.length + 1, series: w.series, platform, formats });
+    let formats = wantVisual ? [pickVisual()] : ['text'];
+    let to = platform;
+    if (formats[0] === 'video' && enabledPlatforms.includes('youtube') && ytWeek < ytTarget) { to = 'youtube'; ytWeek++; }
+    if (to === 'youtube' && formats[0] !== 'video') formats = options.includes('video') ? ['video'] : formats;
+    if (to === 'youtube' && formats[0] !== 'video') to = (SERIES_PLATFORMS[w.series] || ['linkedin']).find((p) => p !== 'youtube' && enabledPlatforms.includes(p)) || 'linkedin';
+    total++; if (formats[0] !== 'text') visuals++;
+    slots.push({ slot: slots.length + 1, series: w.series, platform: to, formats });
   }
   // One draft a day is about this week's news on his subjects (founder, 2026-12-15: "trending matters around my subject").
   const t = slots.find((s) => ['money_truths', 'nations', 'from2045', 'build_notes'].includes(s.series)) || slots[0];

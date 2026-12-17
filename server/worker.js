@@ -22,9 +22,10 @@ const path = require('path');
 const linkedin = require('./linkedin');
 const facebook = require('./facebook');
 const xapi = require('./x');
-const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi } };
+const youtube = require('./youtube');
+const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube } };
 const telegram = require('./telegram');
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
 const STATE = path.join(__dirname, 'state.json');   // { lastDraftDay, unsent: [draft ids waiting for Telegram] }
@@ -161,9 +162,10 @@ async function publish(post) {
   if (!acct.connected) return report({ id: post.id, ok: false, error: acct.last_error || `${p.name} is not connected` });
   try {
     const out = await p.mod.publish(env, post);
-    await report({ id: post.id, ok: true, ...out });
+    const { note, ...ids } = out; // note is for Telegram only
+    await report({ id: post.id, ok: true, ...ids });
     log('info', 'publish', `#${post.id} is live on ${p.name}`, out);
-    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `#${post.id} is live on ${p.name}${out.external_url ? ': ' + out.external_url : ''}`).catch(() => {});
+    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `#${post.id} is live on ${p.name}${out.external_url ? ': ' + out.external_url : ''}${note ? '\n' + note : ''}`).catch(() => {});
   } catch (e) {
     // The platform answered with an error before the post was created, so nothing went out: report failed (a person decides whether to retry)
     await report({ id: post.id, ok: false, error: e.message });

@@ -15,7 +15,7 @@ Rules that never change:
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.5.0, 2026-12-15)
+## What is built (worker 0.6.0, 2026-12-17)
 
 | Piece | State |
 | --- | --- |
@@ -28,6 +28,8 @@ Rules that never change:
 | Facebook Page: text, one photo, several photos in one post, video, as the Page (`server/facebook.js`) | Built 0.5.0 |
 | X: text (280, or long with X_LONG_POSTS=true), up to 4 images, video (`server/x.js`, OAuth 1.0a) | Built 0.5.0 |
 | Visual looks: cream, sand, blush, camel and espresso, with background illustrations (sun, waves, arches, blobs, rings); one look per post, varied across the feed | Built 0.5.0 |
+| Portrait logo, small, in every slide header (`server/assets/eo-portrait-240.png`) | Built 0.5.1 |
+| YouTube Shorts: slide videos uploaded to the channel (`server/youtube.js`, one-time sign-in `server/youtube-token.js`); about 3 video slots a week go to YouTube | Built 0.6.0 |
 | Photos: a photo sent to the Telegram bot is saved; its message text is the caption; with no text, Claude writes a what-is-visible caption (marked auto) | Built 0.4.1 |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
 | Instagram, TikTok, YouTube publishing | Not built (post by hand, then "I posted it by hand"). Each needs its own developer app; see "Other platforms" below |
