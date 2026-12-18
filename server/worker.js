@@ -30,7 +30,7 @@ const tiktok = require('./tiktok');
 const days = require('./days');
 const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube }, tiktok: { name: 'TikTok', mod: tiktok } };
 const telegram = require('./telegram');
-const VERSION = '0.8.0';
+const VERSION = '0.8.1';
 const KOBOCENT_NUMBERS = 'https://api.kobocent.com/api/stats/summary'; // public, read-only
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
@@ -88,15 +88,20 @@ function quiet(settings) {
 }
 
 // ── drafting
-async function draft(sync, { count, extra, reason }) {
+async function draft(sync, { count, extra, reason, platform, format }) {
   if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not in .env');
   const drafter = await import('./drafter.mjs');
   const settings = sync.settings;
   // This month's plan comes first: items for today and tomorrow (drafted a day ahead so there is time to approve), each
   // already carrying its day and time. Without a plan, the weekly targets decide (planSlots) and key days are added here.
-  const items = (sync.planItems || []).filter((i) => i.day <= addDays(today(), 1));
+  // "One for this platform now" (control room → Draft one now): a single slot on that platform in that format, outside the plan.
+  const items = platform ? [] : (sync.planItems || []).filter((i) => i.day <= addDays(today(), 1));
   let slots, day = null;
-  if (items.length) {
+  if (platform) {
+    const series = drafter.planSlots(settings, sync.recent, 1)[0]?.series || 'build_notes';
+    const fmt = ['youtube', 'tiktok'].includes(platform) ? 'video' : format || 'image';
+    slots = [{ slot: 1, series, platform, formats: [fmt], ...(extra ? { topic: extra } : {}) }];
+  } else if (items.length) {
     slots = items.slice(0, Math.max(count, 6)).map((it, k) => ({ slot: k + 1, series: it.series, platform: it.platform, formats: [it.format], topic: it.topic, why: it.why,
       trending: !!it.trending, plan_item_id: Number(it.id), scheduled_for: at(it.day, it.slot_time || firstTime(settings, it.platform)),
       ...(it.key_day ? { day: { name: it.key_day, date: it.day, angle: it.topic } } : {}) }));
@@ -236,7 +241,9 @@ async function command(c, sync) {
     }
     else if (c.command === 'telegram_test') { await telegram.send(env, 'Kora: test message from the agents droplet.'); result = 'Sent'; }
     else if (c.command === 'draft_now') {
-      const n = await draft(sync, { count: Math.min(6, Number(c.args?.count) || sync.settings.drafts_per_day || 3), extra: c.args?.note, reason: 'asked from the control room' });
+      const platform = ['linkedin', 'x', 'facebook', 'instagram', 'tiktok', 'youtube'].includes(c.args?.platform) ? c.args.platform : null;
+      const format = ['text', 'image', 'carousel', 'video'].includes(c.args?.format) ? c.args.format : null;
+      const n = await draft(sync, { count: Math.min(6, Number(c.args?.count) || sync.settings.drafts_per_day || 3), extra: c.args?.note, reason: platform ? `one ${format || ''} for ${platform}, asked now` : 'asked from the control room', platform, format });
       await sendUnsent({ ...sync.settings, quiet_hours: { from: '00:00', to: '00:00' } }); // asked for now: send now
       result = n ? `${n} new draft(s) waiting for approval` : 'No drafts needed: every series is on target this week';
     } else if (c.command === 'send_drafts') {
@@ -337,17 +344,39 @@ async function refreshMetrics(sync) {
 async function answerComments(sync) {
   if (!env.ANTHROPIC_API_KEY) return;
   const drafter = await import('./drafter.mjs');
+  // Facebook comments on Kora's posts: Kora answers the safe ones herself and brings only those that need Emmanuel (founder,
+  // 2026-12-18). A comment he sent in himself (any channel) always comes back to him with options: Kora cannot post there.
+  const tg = env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID;
+  const st = readJson(STATE, {}); const day = today();
+  if (st.autoDay !== day) { st.autoDay = day; st.autoN = 0; }
+  st.autoThread = st.autoThread || {};
   for (const c of sync.comments || []) {
     try {
       const r = await drafter.replyOptions({ apiKey: env.ANTHROPIC_API_KEY, lessons: sync.lessons || [], channel: c.channel, author: c.author || '', comment: c.comment, postBody: c.post_body || c.post_ref || '', context: c.context || '', note: c.note || '' });
-      await call('worker/comment-replies', { id: c.id, replies: r.options, author: r.author || c.author || null });
-      if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) await telegram.sendComment(env, { ...c, replies: r.options, advice: r.advice }).catch((e) => log('warn', 'telegram', e.message));
-      log('info', 'comments', `Replies ready for comment #${c.id} (${c.channel})`);
+      const onFb = c.channel === 'facebook' && c.external_comment_id && c.source === 'kora' && !c.note; // "Try again" with a note means he is handling it
+      const thread = `${c.post_id}:${String(c.author || '').toLowerCase()}`;
+      let decision = r.decision, reason = r.reason || '';
+      if (onFb && decision === 'reply' && sync.settings?.auto_reply?.facebook === false) { decision = 'needs_emmanuel'; reason = 'Auto replies are off (Controls)'; }
+      if (onFb && decision === 'reply' && (st.autoThread[thread] || 0) >= 2) { decision = 'needs_emmanuel'; reason = 'A back-and-forth with the same person: your turn'; }
+      if (onFb && decision === 'reply' && st.autoN >= 30) { decision = 'needs_emmanuel'; reason = '30 automatic replies today already'; }
+      const auto = onFb && decision === 'reply' ? r.options[r.best]?.text : null;
+      await call('worker/comment-replies', { id: c.id, replies: r.options, author: r.author || c.author || null, decision, attention: decision === 'reply' ? null : reason, auto_text: auto, skip: onFb && decision === 'no_reply' });
+      if (auto) { st.autoN++; st.autoThread[thread] = (st.autoThread[thread] || 0) + 1; log('info', 'comments', `Kora will answer Facebook comment #${c.id} herself`); }
+      else if (onFb && decision === 'no_reply') log('info', 'comments', `No reply to Facebook comment #${c.id}: ${reason || 'spam'}`);
+      else {
+        if (tg) await telegram.sendComment(env, { ...c, replies: r.options, advice: decision === 'needs_emmanuel' && reason ? `Needs you: ${reason}${r.advice ? '. ' + r.advice : ''}` : r.advice }).catch((e) => log('warn', 'telegram', e.message));
+        log('info', 'comments', `Replies ready for comment #${c.id} (${c.channel})${decision === 'needs_emmanuel' ? ': needs you' : ''}`);
+      }
     } catch (e) { await call('worker/comment-replies', { id: c.id, error: e.message }).catch(() => {}); log('warn', 'comments', `Comment #${c.id}: ${e.message}`); }
   }
+  const keys = Object.keys(st.autoThread); if (keys.length > 500) for (const k of keys.slice(0, keys.length - 500)) delete st.autoThread[k];
+  writeJson(STATE, st);
   for (const c of sync.fbReplies || []) {
-    try { const r = await facebook.replyToComment(env, c.external_comment_id, c.chosen); await call('worker/comment-posted', { id: c.id, ok: true, ...r }); log('info', 'comments', `Replied to Facebook comment #${c.id}`); }
-    catch (e) { await call('worker/comment-posted', { id: c.id, ok: false, error: e.message }).catch(() => {}); if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `The reply to comment #${c.id} was not posted: ${e.message}`).catch(() => {}); }
+    try {
+      const r = await facebook.replyToComment(env, c.external_comment_id, c.chosen); await call('worker/comment-posted', { id: c.id, ok: true, ...r });
+      log('info', 'comments', `Replied to Facebook comment #${c.id}${c.replied_by === 'kora' ? ' (Kora, on her own)' : ''}`);
+      if (tg && c.replied_by === 'kora' && !quiet(sync.settings || {})) telegram.send(env, `Kora replied on Facebook\n${c.author || 'Someone'}: "${String(c.comment || '').slice(0, 200)}"\nKora: "${String(c.chosen).slice(0, 400)}"\n(Control room → Replies → Kora replied)`).catch(() => {});
+    } catch (e) { await call('worker/comment-posted', { id: c.id, ok: false, error: e.message }).catch(() => {}); if (tg) telegram.send(env, `The reply to comment #${c.id} was not posted: ${e.message}`).catch(() => {}); }
   }
 }
 async function pollFacebookComments(sync, force) {

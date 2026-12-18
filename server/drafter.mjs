@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BRAND = path.join(here, '..', 'brand');
 export const MODEL = 'claude-opus-5-5';
+// Every call streams and waits for the whole message: the SDK refuses a non-streamed call that may run past 10 minutes
+// (the month plan, at 32k tokens with web search, did on 2026-12-18).
+const send = (client, params) => client.beta.messages.stream(params).finalMessage();
 
 const SERIES = ['bitya', 'from2045', 'build_notes', 'money_truths', 'nations', 'sunday', 'other'];
 const PLATFORMS = ['linkedin', 'x', 'facebook', 'instagram', 'tiktok', 'youtube'];
@@ -224,15 +227,15 @@ ${photoLines ? `\nEmmanuel's real photos (for an image post, set "photo" to one 
   const messages = [{ role: 'user', content: user }];
   let response;
   try {
-    response = await client.beta.messages.create({ ...base, ...(tools ? { tools } : {}), messages });
+    response = await send(client, { ...base, ...(tools ? { tools } : {}), messages });
     for (let i = 0; i < 4 && response.stop_reason === 'pause_turn'; i++) { // long searches pause; continue the same turn
       messages.push({ role: 'assistant', content: response.content });
-      response = await client.beta.messages.create({ ...base, tools, messages });
+      response = await send(client, { ...base, tools, messages });
     }
   } catch (e) {
     if (!tools || e?.status !== 400) throw e;
     messages.length = 1;
-    response = await client.beta.messages.create({ ...base, messages: [{ role: 'user', content: user + '\n\n(Web search is unavailable today: write the TRENDING slot about a lasting theme instead, and say so in its note.)' }] });
+    response = await send(client, { ...base, messages: [{ role: 'user', content: user + '\n\n(Web search is unavailable today: write the TRENDING slot about a lasting theme instead, and say so in its note.)' }] });
   }
 
   if (response.stop_reason === 'refusal') throw new Error('Claude declined this request' + (response.stop_details?.category ? ` (${response.stop_details.category})` : ''));
@@ -258,7 +261,7 @@ ${photoLines ? `\nEmmanuel's real photos (for an image post, set "photo" to one 
 // A caption for a new photo in the library: what is visible only. Used to pick photos for posts, never quoted as fact.
 export async function describePhoto({ apiKey, jpeg }) {
   const client = new Anthropic({ apiKey });
-  const response = await client.beta.messages.create({
+  const response = await send(client, {
     model: MODEL, max_tokens: 1000,
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     output_config: { effort: 'low' },
@@ -286,7 +289,7 @@ const VISUAL_SCHEMA = {
 export async function makeVisual({ apiKey, post, format, lessons = [], photos = [] }) {
   const client = new Anthropic({ apiKey });
   const ask = format ? `Make it a "${format}".` : 'Choose image (one strong card), carousel (a short teaching sequence) or video (a slide video) — whichever makes this post land fastest.';
-  const response = await client.beta.messages.create({
+  const response = await send(client, {
     model: MODEL, max_tokens: 8000,
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     thinking: { type: 'adaptive' },
@@ -334,11 +337,11 @@ async function ask({ apiKey, lessons = [], user, schema, search = 0, effort = 'h
   const tools = search ? [{ type: 'web_search_20260318', name: 'web_search', max_uses: search }] : null;
   let response;
   try {
-    response = await client.beta.messages.create({ ...base, ...(tools ? { tools } : {}), messages });
-    for (let i = 0; i < 4 && response.stop_reason === 'pause_turn'; i++) { messages.push({ role: 'assistant', content: response.content }); response = await client.beta.messages.create({ ...base, tools, messages }); }
+    response = await send(client, { ...base, ...(tools ? { tools } : {}), messages });
+    for (let i = 0; i < 4 && response.stop_reason === 'pause_turn'; i++) { messages.push({ role: 'assistant', content: response.content }); response = await send(client, { ...base, tools, messages }); }
   } catch (e) {
     if (!tools || e?.status !== 400) throw e;
-    response = await client.beta.messages.create({ ...base, messages: [{ role: 'user', content }] });
+    response = await send(client, { ...base, messages: [{ role: 'user', content }] });
   }
   if (response.stop_reason === 'refusal') throw new Error('Claude declined this request');
   if (response.stop_reason === 'max_tokens') throw new Error('The answer ran past the length limit');
@@ -465,12 +468,15 @@ skips. Propose a "rule" only when it would change what Kora does (format mix, ho
 
 // ── Replies to comments (founder, 2026-12-18: "send in comments from different posts and channels so Kora sends me a response")
 const REPLY_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['comment', 'author', 'options', 'advice'],
+  type: 'object', additionalProperties: false, required: ['comment', 'author', 'options', 'advice', 'decision', 'reason', 'best'],
   properties: {
     comment: { type: 'string', description: 'The comment being answered, as written (read from the screenshot if there is one).' },
     author: { type: 'string', description: 'The commenter\'s name if known, else empty.' },
     options: { type: 'array', description: 'Exactly 3 replies he could post: short, warm, and one that adds something useful.', items: { type: 'object', additionalProperties: false, required: ['label', 'text'], properties: { label: str, text: str } } },
     advice: { type: 'string', description: 'One line: anything to know before replying (e.g. "looks like spam, no reply", "move this to a DM", "a Kobocent support issue: point to support@kobocent.com"). Empty if none.' },
+    decision: { type: 'string', enum: ['reply', 'needs_emmanuel', 'no_reply'], description: 'reply: one of the options is safe to post as him without his look. needs_emmanuel: he should see it first. no_reply: spam, a scam, abuse or a bot.' },
+    reason: { type: 'string', description: 'For needs_emmanuel or no_reply: one short line on why, to him (e.g. "Asks to meet you about an investment"). Empty for reply.' },
+    best: { type: 'integer', description: 'The index (0, 1 or 2) of the option to post when decision is reply.' },
   },
 };
 export async function replyOptions({ apiKey, lessons = [], channel = 'linkedin', author = '', comment = '', postBody = '', context = '', note = '', image = null }) {
@@ -481,8 +487,19 @@ ${note ? `\nHis note for these replies: ${note}\n` : ''}
 Rules: thank people by first name when it is known; answer the actual point; one idea, no lecture; never argue, never promise a date,
 a return or a feature; no number that is not in the facts; LinkedIn under 60 words, X under 270 characters, Facebook warm and plain.
 If the comment is about a problem with Kobocent, be kind and point them to support@kobocent.com or @kobocentbot, never to a DM about
-money. If it is spam, abuse or a scam, say so in advice and keep the options very short and neutral.`;
+money. If it is spam, abuse or a scam, say so in advice and keep the options very short and neutral.
+
+Then decide (Kora may post a "reply" as him without asking, so be careful; when unsure, choose needs_emmanuel):
+- reply: thanks, praise, congratulations, "Amen", a simple question the facts answer, a fair point he would agree with, a
+  Kobocent support question that only needs the kind pointer to support@kobocent.com or @kobocentbot.
+- needs_emmanuel: they want to speak to him, meet, call, DM or work with him; an investment, partnership, press, speaking, job or
+  business offer; criticism, anger, a complaint, a debate (politics, religion, tribe), or anything heated; money lost or stuck, an
+  account in trouble, anything legal; a personal or painful matter (grief, illness, someone in distress); a question whose honest
+  answer is not in the facts; a public figure, a partner or someone he clearly knows; anything where a wrong word could hurt his name.
+- no_reply: spam, scams, "DM me to earn", bots, abuse, links to unknown sites.`;
   const { out } = await ask({ apiKey, lessons, user, schema: REPLY_SCHEMA, effort: 'medium', max_tokens: 6000, images: image ? [image] : [] });
   out.options = (out.options || []).slice(0, 3);
+  if (!['reply', 'needs_emmanuel', 'no_reply'].includes(out.decision)) out.decision = 'needs_emmanuel';
+  if (!(out.best >= 0 && out.best < out.options.length)) { out.best = 0; if (out.decision === 'reply') out.decision = 'needs_emmanuel'; }
   return out;
 }

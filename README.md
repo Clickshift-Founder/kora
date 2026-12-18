@@ -15,7 +15,7 @@ Rules that never change:
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.8.0, 2026-12-18)
+## What is built (worker 0.8.1, 2026-12-18)
 
 | Piece | State |
 | --- | --- |
@@ -37,6 +37,9 @@ Rules that never change:
 | Weekly self-review (Mondays, or **Review now**): lessons from numbers, skips and your edits are used at once; rule changes wait for your OK in **Learning**; your own rules too | Built 0.8.0 |
 | Replies: paste a comment from any channel (control room → Replies, or Telegram, text or a screenshot captioned "reply") → 3 replies in your voice. Facebook comments on Kora's posts are found every 30 min and replied to as the Page after you tap one | Built 0.8.0 |
 | Script videos (`server/story.js` + original music, `server/music.js`): vertical 1080×1920, hook in the first second, scenes that move, burned-in captions, your real photos behind scenes, end card; reply to a video draft in Telegram with a voice note and Kora re-cuts it to your voice | Built 0.8.0 |
+| Facebook comments: Kora answers the safe ones herself as the Page (thanks, praise, simple questions, the support pointer) and tells you on Telegram; anything that needs you (someone asking for you, offers, complaints, money, criticism, sensitive matters, a long back-and-forth) waits in Replies → Needs you; spam gets no reply. At most 30 a day; switch in Controls | Built 0.8.1 |
+| Draft one now (Today): one post for one channel in a chosen format, outside the plan; TikTok and YouTube are always a script video | Built 0.8.1 |
+| Every Claude call streams (the month plan ran past the SDK's 10-minute limit for a non-streamed call) | Fixed 0.8.1 |
 | Numbers: Facebook (reactions, comments, shares, views where Meta gives them) and X (views, likes, replies, reposts, bookmarks) read daily; Kobocent's live public numbers (users, payments, bills) read every 6 hours, used only in posts about building Kobocent | Built 0.8.0 |
 | Photos: a photo sent to the Telegram bot is saved; its message text is the caption; with no text, Claude writes a what-is-visible caption (marked auto) | Built 0.4.1 |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
