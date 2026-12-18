@@ -15,7 +15,7 @@ Rules that never change:
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.7.0, 2026-12-17)
+## What is built (worker 0.8.0, 2026-12-18)
 
 | Piece | State |
 | --- | --- |
@@ -33,9 +33,14 @@ Rules that never change:
 | TikTok: Connect button in the control room (Login Kit, web), video posting by file upload with creator-info check and status polling (`server/tiktok.js`); Only me until approved | Built 0.7.0 |
 | Key days: holidays and industry days (`server/days.js`); a day 0–2 days away gets one extra image post, faith days in Sunday | Built 0.7.0 |
 | Facts: Kobocent features, build hurdles, automation work by sector (`brand/facts.md`) | 0.7.0 |
+| Month plan: Kora plans each month (the next one from the 24th) with her thinking, goals, weekly focus, resources, video plan and what she needs from you; key days scheduled on the day itself (no Eid days); daily drafts follow the plan, a day ahead, each with its suggested time. Calendar in the control room: week and month, every channel, approve, notes, plan again, move, add, drop (`planMonth` in `server/drafter.mjs`) | Built 0.8.0 |
+| Weekly self-review (Mondays, or **Review now**): lessons from numbers, skips and your edits are used at once; rule changes wait for your OK in **Learning**; your own rules too | Built 0.8.0 |
+| Replies: paste a comment from any channel (control room → Replies, or Telegram, text or a screenshot captioned "reply") → 3 replies in your voice. Facebook comments on Kora's posts are found every 30 min and replied to as the Page after you tap one | Built 0.8.0 |
+| Script videos (`server/story.js` + original music, `server/music.js`): vertical 1080×1920, hook in the first second, scenes that move, burned-in captions, your real photos behind scenes, end card; reply to a video draft in Telegram with a voice note and Kora re-cuts it to your voice | Built 0.8.0 |
+| Numbers: Facebook (reactions, comments, shares, views where Meta gives them) and X (views, likes, replies, reposts, bookmarks) read daily; Kobocent's live public numbers (users, payments, bills) read every 6 hours, used only in posts about building Kobocent | Built 0.8.0 |
 | Photos: a photo sent to the Telegram bot is saved; its message text is the caption; with no text, Claude writes a what-is-visible caption (marked auto) | Built 0.4.1 |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
-| Instagram, TikTok, YouTube publishing | Not built (post by hand, then "I posted it by hand"). Each needs its own developer app; see "Other platforms" below |
+| Instagram publishing | Not built (post by hand, then "I posted it by hand"). Needs an Instagram professional account linked to the Page |
 
 ## First setup on the droplet
 
@@ -109,5 +114,7 @@ The LinkedIn token lasts about 60 days. The control room warns 10 days before; r
 
 - `brand/voice.md`: how Kora writes (series, rules). `brand/facts.md`: the only facts Kora may use. Edit both freely.
 - `server/worker.js`: the minute cycle, daily drafts, publishing. `server/drafter.mjs`: the Claude call.
-- `server/render.js`: cards, carousels, video. `server/linkedin.js`, `server/telegram.js`: the two services.
+- `server/render.js`: cards, carousels, slide video. `server/story.js`: script videos. `server/music.js`: music beds.
+- `server/drafter.mjs` also plans the month (`planMonth`), reviews the week (`weeklyReview`) and writes comment replies (`replyOptions`).
+- `server/linkedin.js`, `facebook.js`, `x.js`, `youtube.js`, `tiktok.js`: the platforms. `server/telegram.js`: approvals, comments, voice notes.
 - `server/state.json`, `telegram-state.json`, `outbox.json`, `media/`: made on the droplet, never committed.

@@ -83,3 +83,45 @@ async function publish(env, post) {
 }
 
 module.exports = { account, whoami, publish };
+
+// ── Comments on Kora's Page posts (2026-12-18). Reading needs pages_read_engagement + pages_read_user_content; replying as the
+// Page needs pages_manage_engagement (docs/CONNECT.md, Facebook step for comments). Nothing is replied without his approval.
+async function newComments(env, posts, sinceMs) {
+  const out = [];
+  for (const p of posts) {
+    let j;
+    try { j = await call(env, 'GET', `${graph(env)}/${p.external_id}/comments?fields=id,from{name,id},message,created_time&filter=stream&order=reverse_chronological&limit=25`); }
+    catch (e) { if (/\(10\)|\(200\)|permission/i.test(e.message)) throw new Error('Reading comments needs pages_read_user_content and pages_read_engagement on the Page token (docs/CONNECT.md)'); continue; }
+    for (const c of j.data || []) {
+      if (!c.message || (c.from && String(c.from.id) === String(env.FB_PAGE_ID))) continue; // skip the Page's own replies
+      if (sinceMs && Date.parse(c.created_time) < sinceMs) continue;
+      out.push({ external_comment_id: c.id, post_id: p.id, author: c.from?.name || '', comment: c.message });
+    }
+  }
+  return out;
+}
+async function replyToComment(env, commentId, text) {
+  const f = new FormData(); f.append('message', String(text).slice(0, 8000));
+  const j = await call(env, 'POST', `${graph(env)}/${commentId}/comments`, f);
+  return { external_reply_id: j.id || null };
+}
+// Numbers for Kora's Page posts: reactions, comments, shares (always), and views/clicks where Meta still offers them.
+async function metrics(env, posts) {
+  const out = [];
+  for (const p of posts) {
+    try {
+      const j = await call(env, 'GET', `${graph(env)}/${p.external_id}?fields=reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares`);
+      const m = { post_id: p.id, reactions: j.reactions?.summary?.total_count ?? null, comments: j.comments?.summary?.total_count ?? null, shares: j.shares?.count ?? 0 };
+      try {
+        const ins = await call(env, 'GET', `${graph(env)}/${p.external_id}/insights?metric=post_impressions_unique,post_clicks`);
+        for (const x of ins.data || []) { const v = x.values?.[0]?.value; if (x.name === 'post_impressions_unique') m.impressions = v; if (x.name === 'post_clicks') m.clicks = v; }
+      } catch { /* insights not available for this post or token: keep the counts */ }
+      out.push(m);
+    } catch { /* deleted or not readable: skip */ }
+  }
+  return out;
+}
+
+module.exports.newComments = newComments;
+module.exports.replyToComment = replyToComment;
+module.exports.metrics = metrics;

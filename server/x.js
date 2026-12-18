@@ -95,3 +95,15 @@ async function publish(env, post) {
 }
 
 module.exports = { account, whoami, publish, _authHeader: authHeader };
+
+// Numbers for Kora's posts on X (public_metrics: views, likes, replies, reposts, bookmarks). Reading costs API credits on X's
+// pay-per-use plan, so the worker asks once a day for posts from the last 30 days only.
+async function metrics(env, posts) {
+  const ids = posts.map((p) => p.external_id).filter(Boolean).slice(0, 100);
+  if (!ids.length) return [];
+  const j = await call(env, 'GET', `${API}/tweets?ids=${ids.join(',')}&tweet.fields=public_metrics`);
+  const byId = new Map((j.data || []).map((t) => [t.id, t.public_metrics || {}]));
+  return posts.filter((p) => byId.has(p.external_id)).map((p) => { const m = byId.get(p.external_id);
+    return { post_id: p.id, impressions: m.impression_count ?? null, reactions: m.like_count ?? null, comments: m.reply_count ?? null, shares: (m.retweet_count || 0) + (m.quote_count || 0), saves: m.bookmark_count ?? null }; });
+}
+module.exports.metrics = metrics;

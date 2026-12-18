@@ -32,6 +32,12 @@ After any change to .env: `pm2 restart kora --update-env`.
 7. Control room → Accounts → **Check accounts**: it should say "Facebook: Emmanuel Ohanwe".
 Never paste a token into a chat or a screenshot; if one was shown, generate a new one (steps 2–5) and replace it.
 
+**Comments (worker 0.8.0).** To read comments on Kora's Page posts and post the replies you approve, the Page token also needs
+`pages_read_user_content` (read comments) and `pages_manage_engagement` (reply as the Page). In step 1 click **+ Add** beside both,
+in step 2 tick them too, then redo steps 3–6 for a new Page token. Kora checks for new comments every 30 minutes on posts from
+the last 14 days; each arrives in Telegram and in the control room (**Replies**) with three replies; nothing is posted until you
+tap one. Without these two permissions, posting still works and the logs say comments can't be read.
+
 ## X (built in worker 0.5.0: text, up to 4 images, or a video)
 
 1. developer.x.com → Projects & Apps → your app → **User authentication settings** → App permissions **Read and write**.
@@ -89,6 +95,10 @@ Google's console now calls this "Google Auth Platform" (left menu: Overview, Bra
 7. **Test in the Sandbox (built in worker 0.7.0).** Developer Portal → top toggle **Sandbox** → create a sandbox → in it set the
    same Web redirect URI (`https://kora.theemmanuelohanwe.com/tiktok/callback`), the same products and scopes → **Target users** →
    add your TikTok account. Copy the **sandbox** Client key and Client secret.
+   **Error `non_sandbox_target`** (2026-12-18) means the TikTok account that signed in is not in the sandbox's **Target users**.
+   Fix: Sandbox → Target users → **Add account** → sign in with the TikTok account Kora should post to (the same one you will use
+   in step 9). Before pressing **Connect TikTok** again, open tiktok.com in the same browser and make sure you are signed in to
+   that account (or signed out, so TikTok asks). Up to 10 target users; the change applies at once.
 8. Droplet `.env`: `TIKTOK_CLIENT_KEY=…` and `TIKTOK_CLIENT_SECRET=…` (the sandbox pair now; swap to the Production pair after
    approval and press Connect again) → `pm2 restart kora --update-env`.
 9. Control room → **Accounts** → TikTok → **Connect TikTok** (it appears once the worker has the client key) → TikTok asks you

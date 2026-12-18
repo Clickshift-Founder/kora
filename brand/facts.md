@@ -23,7 +23,7 @@ If a post needs a fact that is not here, write the post without it, or say in th
 - 2021: built and ran a pandemic-era accelerator in North Central Nigeria, the This Generation Young Entrepreneurs
   Accelerator, sponsored by ThisGeneration (the yearly programme of The Summit Bible Church, Abuja): 256 businesses admitted,
   60 incubated and helped to pivot, 12 new products launched, six winners of $1,000 each.
-- 2021: at Polaris Marine, led the West Africa market entry of a Norwegian maritime simulator worth about $500,000 a unit.
+- 2021 to 2022: at Polaris Marine, led the West Africa market entry of a Norwegian maritime simulator worth about $500,000 a unit.
 - 2021: lost about nine months of his salary in crypto, partly bad trades, partly slow, costly, confusing payments between
   naira and digital dollars. That is why he builds payments.
 - 2022 to 2023: Deputy Coordinator, YALI Network Abuja. Convened the State of the Nation series: nine town halls, 27 state

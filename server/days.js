@@ -1,7 +1,7 @@
 // Days Kora marks with a designed post (founder, 2026-12-17: "holidays and key celebration days, in the industries I play and
 // generally, to communicate thoughts as a thought leader, with designs"). When a day is 0–2 days away, the daily run adds one
 // extra slot for it (an image card), once per day per year. Faith days go to the Sunday series (faith stays separate from
-// product posts). Moving dates are listed per year; ones that depend on the moon say so in the note so Emmanuel checks them.
+// product posts). Moving dates are listed per year. Each day post is scheduled for the day itself (founder: Kora sets the date).
 // kind: general | industry | faith | nation. Add a line to add a day; delete one to stop it.
 
 const EVERY_YEAR = [
@@ -24,15 +24,13 @@ const EVERY_YEAR = [
   ['12-31', "New Year's Eve", 'general', 'The year in builds: what shipped, what was learned, one honest lesson.'],
 ];
 
-// Moving dates (check each year). The Eid dates depend on the moon: Kora says so in the note.
+// Moving dates (check each year). Founder, 2026-12-18: leave out the Eid days.
 const DATED = {
   2027: [
     ['2027-02-09', 'Safer Internet Day', 'industry', 'Staying safe with money online: scams, account freezes, checking a name before paying.'],
     ['2027-03-07', 'Mothering Sunday', 'faith', 'Honouring mothers; personal, no product.'],
-    ['2027-03-10', 'Eid al-Fitr (date depends on the moon: check)', 'nation', 'A warm Eid greeting to Muslim friends and colleagues; no theology, no product.'],
     ['2027-03-26', 'Good Friday', 'faith', 'A short reflection; faith only, no product.'],
     ['2027-03-28', 'Easter Sunday', 'faith', 'An Easter message of hope; faith only, no product.'],
-    ['2027-05-17', 'Eid al-Adha (date depends on the moon: check)', 'nation', 'A warm Eid greeting; no theology, no product.'],
     ['2027-06-20', "Father's Day", 'general', 'Fatherhood and building: a ClickThinking-with-Bitya angle.'],
     ['2027-11-15', 'Global Entrepreneurship Week begins (check dates)', 'industry', 'What it really takes to start in Africa, from the accelerator he ran.'],
   ],
