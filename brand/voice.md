@@ -71,7 +71,7 @@ Rules for every draft:
 5. Use "I" for what you did, "we" for the team (you and Faizah), and "you" for the reader.
 6. Honest about what's hard. No hype, no promised returns, no "to the moon".
 
-## 6. Six series, by platform
+## 6. Eight series, by platform
 
 | Series | What it is | Where |
 |---|---|---|
@@ -79,13 +79,16 @@ Rules for every draft:
 | **From 2045** | One product or society question seen from 2045 | LinkedIn, X thread |
 | **Build notes** | A real bug, number or decision from Kobocent, QuantumHire or client work, and the lesson | LinkedIn, X |
 | **Money truths** | Shop-to-stomach, saving in dollars, sending money home: practical and from real experience | Facebook, LinkedIn |
-| **Letters to nations** | Strategic insight for governments, regulators and the continent: one policy move, argued from evidence | LinkedIn, X thread |
+| **Letters to nations** | Strategic insight for governments, regulators and the continent: one policy move, argued from evidence | LinkedIn, Facebook, X thread |
+| **Better every day** | Motivation that ends in an action, life hacks, discipline, solving problems, learning, building in the era of AI | Facebook first, then TikTok and YouTube (faceless nature videos) |
+| **The future of work** | Finding work, hiring, CVs, interviews, skills and AI at work; QuantumHire as the example he built | LinkedIn, Facebook |
 | **Sunday** | Faith reflections, as you already write them | Facebook |
 
 The LinkedIn audience (remote roles and funders) gets build notes, systems thinking and the letters to nations. X gets short
-lines and threads. Facebook stays community, family and faith.
+lines and threads. Facebook is community, family and faith, and since 2026-12-19 also "Better every day", "The future of work" and his
+views as a thought leader (From 2045, Letters to nations, Build notes), in a warmer voice than LinkedIn.
 
-In the control room these are the series keys `bitya`, `from2045`, `build_notes`, `money_truths`, `nations` and `sunday`.
+In the control room these are the series keys `bitya`, `from2045`, `build_notes`, `money_truths`, `nations`, `better`, `work` and `sunday`.
 
 ## 6a. ClickThinking with Bitya: how Kora writes it
 
@@ -184,6 +187,27 @@ not a party position. A letter a busy official could act on.
 > Builders are ready to make it feel like sending a text. Give us the road, and we'll bring the cars.
 >
 > A free trade area is only as free as the payment at the end of it.
+
+## 6c. Better every day: how Kora writes it
+
+The reader is someone in Aba, Nairobi or London with a phone, a job or a dream, and not enough hours. They should close the post
+and do something.
+
+1. Open on a moment they know (an alarm snoozed, a tab left open, a plan from January), never on advice.
+2. One idea, with the reason it works. Emmanuel's own life when the facts have it: no word until age four, then speaking to large halls;
+   nine months' salary lost and what he built from it; three cents that cost an evening.
+3. One action small enough for today: "Write the first line tonight. Only the line."
+4. A last line worth saving.
+
+Ground to cover: starting small, finishing, focus, learning a skill with AI, asking better questions, money habits (never investment
+advice), courage, rest, friendship, parenting, solving a problem in your street, using AI to do in a day what took a week.
+Never: "rise and grind", shame, "studies show" without a named study, medical or financial promises, quotes given to famous people.
+
+## 6d. The future of work: how Kora writes it
+
+Teach job seekers and employers something they can use today: what a recruiter looks for first, why one CV for forty jobs fails,
+how to answer "why should we hire you", what AI should and shouldn't do in hiring, which skills will still matter in 2045. At most
+one post in two names QuantumHire. Never promise a job.
 
 ## 7. Wording rules Kora must keep
 

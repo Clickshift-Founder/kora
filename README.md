@@ -15,7 +15,7 @@ Rules that never change:
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.8.1, 2026-12-18)
+## What is built (worker 0.9.0, 2026-12-19)
 
 | Piece | State |
 | --- | --- |
@@ -40,6 +40,12 @@ Rules that never change:
 | Facebook comments: Kora answers the safe ones herself as the Page (thanks, praise, simple questions, the support pointer) and tells you on Telegram; anything that needs you (someone asking for you, offers, complaints, money, criticism, sensitive matters, a long back-and-forth) waits in Replies → Needs you; spam gets no reply. At most 30 a day; switch in Controls | Built 0.8.1 |
 | Draft one now (Today): one post for one channel in a chosen format, outside the plan; TikTok and YouTube are always a script video | Built 0.8.1 |
 | Every Claude call streams (the month plan ran past the SDK's 10-minute limit for a non-streamed call) | Fixed 0.8.1 |
+| News and trends: the month plan searches the news first and keeps a radar (story, source, date, his angle); refreshed Mondays and Thursdays, when the coming trending slots get a real story; **Scan the news now** in Calendar | Built 0.9.0 |
+| Video scripts up front: approving the plan sends every planned video's script to Telegram, one message each (also in Calendar; /scripts or **Send me the video scripts** sends them again). Voice notes: reply to a script, reply to a draft, or send them all in any order and Kora asks which video each one is for | Built 0.9.0 |
+| Two new series: **Better every day** (motivation with an action, life hacks, AI-era building; Facebook first) and **The future of work** (home of QuantumHire). Thought-leadership series go to Facebook too | Built 0.9.0 |
+| Card layouts: classic, quote, number, versus, steps, nature (`server/render.js`); faceless nature videos with moving rain, dust and stars (`server/nature.js`), or free Pexels clips when PEXELS_API_KEY is set (`server/footage.js`) | Built 0.9.0 |
+| What helped: a note on a published post ("I tagged CBN Nigeria"); those posts are left out of series averages and Kora learns the tactic. She asks on Telegram when a post does 3x the usual | Built 0.9.0 |
+| TikTok: videos carry no name, logo, portrait or website; when direct posting is refused the video goes to your TikTok inbox and Telegram sends the caption | Built 0.9.0 |
 | Numbers: Facebook (reactions, comments, shares, views where Meta gives them) and X (views, likes, replies, reposts, bookmarks) read daily; Kobocent's live public numbers (users, payments, bills) read every 6 hours, used only in posts about building Kobocent | Built 0.8.0 |
 | Photos: a photo sent to the Telegram bot is saved; its message text is the caption; with no text, Claude writes a what-is-visible caption (marked auto) | Built 0.4.1 |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |

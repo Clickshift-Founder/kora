@@ -104,7 +104,14 @@ Google's console now calls this "Google Auth Platform" (left menu: Overview, Bra
 9. Control room → **Accounts** → TikTok → **Connect TikTok** (it appears once the worker has the client key) → TikTok asks you
    to approve Kora → you land back in the control room → within a minute Recent commands says "TikTok connected as …".
    Then **Settings** → switch **TikTok** on. Up to 3 video drafts a week go to TikTok (after YouTube's 3).
-10. Until TikTok approves the app, Kora posts as **Only me**; Telegram tells you, and you make it public in the TikTok app.
+10. **How videos get out before approval (checked against TikTok's docs, 2026-12-19).** TikTok lets an unapproved app post directly only
+   while the TikTok *account* is private (error `unaudited_client_can_only_post_to_private_accounts`). Kora then sends the video to your
+   **TikTok inbox** instead: open the app → Inbox → tap the notification → paste the caption Telegram sent you → post. Then tap
+   **I posted it by hand** in the control room. At most 5 unfinished drafts in 24 hours. `TIKTOK_MODE=inbox` in .env skips the direct try.
+   **Keys:** Sandbox and Production are two different pairs. Keep the sandbox pair in .env until TikTok approves the app.
+   **Approval is unlikely for Kora as it is:** TikTok's guidelines refuse apps for personal use, and give "a utility tool to help upload
+   contents to the account(s) you or your team manages" as their example. The inbox route does not depend on that approval in their
+   docs, but they do not say so outright: the first real post will tell.
 11. **The review video** (Snipping Tool → Record, Win + Shift + R), one take: the control room at kora.theemmanuelohanwe.com →
    Accounts → Connect TikTok → TikTok's consent screen showing the three permissions → back in Kora, connected → open a
    TikTok video draft → Approve → Post now → open TikTok and show the video on your profile. Save as mp4 under 50 MB, replace

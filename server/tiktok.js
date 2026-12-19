@@ -3,6 +3,9 @@
 // → the control room queues a tiktok_connect command with the one-time code → this worker swaps it for tokens with the
 // client secret, which never leaves the droplet. Saved in .env: TIKTOK_REFRESH_TOKEN, TIKTOK_OPEN_ID, TIKTOK_NAME.
 // Needs TIKTOK_CLIENT_KEY + TIKTOK_CLIENT_SECRET (the Sandbox pair while testing, the Production pair after approval).
+// Until TikTok approves the app, Direct Post works only while the TikTok ACCOUNT is set to private (error
+// unaudited_client_can_only_post_to_private_accounts). Then Kora sends the same video to the TikTok inbox instead (video.upload):
+// Emmanuel opens the notification, pastes the caption and posts it himself. TIKTOK_MODE=inbox always does that.
 // TIKTOK_PRIVACY: until TikTok approves the app, only SELF_ONLY ("Only me") is allowed, so that is the default.
 const fs = require('fs');
 
@@ -63,6 +66,28 @@ async function whoami(env, onSave) {
   return `${c.creator_nickname || env.TIKTOK_NAME || 'connected'} · can post as: ${(c.privacy_level_options || []).join(', ') || 'unknown'}`;
 }
 
+async function upload(url, bytes) {
+  const up = await fetch(url, { method: 'PUT', body: bytes, signal: AbortSignal.timeout(600000),
+    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(bytes.length), 'Content-Range': `bytes 0-${bytes.length - 1}/${bytes.length}` } });
+  if (!up.ok) throw new Error(`TikTok upload ${up.status}`);
+}
+// The video lands in his TikTok inbox as a draft. It is NOT posted yet, so this ends in an error the control room shows as
+// "needs a look", with inbox=true and the caption for Telegram. TikTok takes no caption with a draft.
+async function toInbox(t, bytes, caption, wait) {
+  const init = await api(t, 'POST', '/post/publish/inbox/video/init/', { source_info: { source: 'FILE_UPLOAD', video_size: bytes.length, chunk_size: bytes.length, total_chunk_count: 1 } });
+  if (!init.upload_url || !init.publish_id) throw new Error('TikTok did not return an upload address');
+  await upload(init.upload_url, bytes);
+  let seen = false;
+  for (let i = 0; i < 12 && !seen; i++) {
+    await wait(10000);
+    const s = await api(t, 'POST', '/post/publish/status/fetch/', { publish_id: init.publish_id }).catch(() => ({}));
+    if (s.status === 'FAILED') throw new Error(`TikTok could not take the draft: ${s.fail_reason || 'no reason given'}`);
+    seen = ['SEND_TO_USER_INBOX', 'PUBLISH_COMPLETE'].includes(s.status);
+  }
+  const e = new Error(`${seen ? 'Waiting in your TikTok inbox' : 'Sent to your TikTok inbox (TikTok is still processing it)'}: open the TikTok app → Inbox, tap the notification, paste the caption, choose who can see it and post. Then tap "I posted it by hand" here. Do not press Post now again: it would send a second copy.`);
+  e.inbox = true; e.caption = caption; throw e;
+}
+
 // post: { body, title, format, media: [{ file, kind }] }. Returns { external_id, external_url, note? }.
 async function publish(env, post, { onSave, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const v = (post.media || []).find((m) => m.kind === 'video' && m.file && fs.existsSync(m.file));
@@ -70,21 +95,24 @@ async function publish(env, post, { onSave, wait = (ms) => new Promise((r) => se
   const bytes = fs.readFileSync(v.file);
   if (bytes.length > 64 * 1024 * 1024) throw new Error('This video is over 64 MB; post it by hand');
   const t = await accessToken(env, onSave);
+  const caption = String(post.body || post.title || '').slice(0, 2200);
+  if (env.TIKTOK_MODE === 'inbox') return toInbox(t, bytes, caption, wait);
   // TikTok asks apps to check the creator's options before every post (and to use only the privacy levels offered).
   const c = await api(t, 'POST', '/post/publish/creator_info/query/');
   const options = c.privacy_level_options || [];
   const wanted = env.TIKTOK_PRIVACY || 'SELF_ONLY';
   const privacy = options.includes(wanted) ? wanted : options.includes('SELF_ONLY') ? 'SELF_ONLY' : options[0];
   if (!privacy) throw new Error('TikTok offered no privacy level for this account right now; try again later');
-  const caption = String(post.body || post.title || '').slice(0, 2200);
-  const init = await api(t, 'POST', '/post/publish/video/init/', {
-    post_info: { title: caption, privacy_level: privacy, disable_duet: false, disable_comment: !!c.comment_disabled, disable_stitch: false, video_cover_timestamp_ms: 1000 },
+  let init;
+  try { init = await api(t, 'POST', '/post/publish/video/init/', {
+    post_info: { title: caption, privacy_level: privacy, disable_duet: !!c.duet_disabled, disable_comment: !!c.comment_disabled, disable_stitch: !!c.stitch_disabled, video_cover_timestamp_ms: 1000 },
     source_info: { source: 'FILE_UPLOAD', video_size: bytes.length, chunk_size: bytes.length, total_chunk_count: 1 },
-  });
+  }); } catch (e) {
+    if (/unaudited_client_can_only_post_to_private_accounts/.test(e.message)) return toInbox(t, bytes, caption, wait);
+    throw e;
+  }
   if (!init.upload_url || !init.publish_id) throw new Error('TikTok did not return an upload address');
-  const up = await fetch(init.upload_url, { method: 'PUT', body: bytes, signal: AbortSignal.timeout(600000),
-    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(bytes.length), 'Content-Range': `bytes 0-${bytes.length - 1}/${bytes.length}` } });
-  if (!up.ok) throw new Error(`TikTok upload ${up.status}`);
+  await upload(init.upload_url, bytes);
   // TikTok processes the video after the upload: ask for its status for up to about 3 minutes.
   for (let i = 0; i < 18; i++) {
     await wait(10000);

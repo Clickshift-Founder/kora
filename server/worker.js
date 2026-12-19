@@ -18,6 +18,10 @@
 // self-review that writes lessons (rules wait for approval); replies to comments sent in from any channel (control room or
 // Telegram, text or screenshot) and to new comments on the Facebook Page; numbers read from Facebook and X; live Kobocent
 // numbers from the public summary; script-led videos (server/story.js) that take his own voice note.
+// 0.9.0 (2026-12-19): news and trends radar in the plan, refreshed twice a week; every planned video's script sent once the plan is
+// approved, voice notes matched by reply or by asking; moving nature (faceless) videos, new card layouts, a clean cut for TikTok;
+// TikTok inbox when direct posting is refused; "what helped" on posts that did unusually well; series better + work.
+//   PEXELS_API_KEY=...           (optional) free nature clips behind faceless videos; without it Kora draws the scenes
 // Not built (the logs say so instead of pretending): posting to Instagram, and LinkedIn numbers (LinkedIn does not share them; type them in).
 
 const fs = require('fs');
@@ -30,7 +34,7 @@ const tiktok = require('./tiktok');
 const days = require('./days');
 const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube }, tiktok: { name: 'TikTok', mod: tiktok } };
 const telegram = require('./telegram');
-const VERSION = '0.8.1';
+const VERSION = '0.9.0';
 const KOBOCENT_NUMBERS = 'https://api.kobocent.com/api/stats/summary'; // public, read-only
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
@@ -103,7 +107,7 @@ async function draft(sync, { count, extra, reason, platform, format }) {
     slots = [{ slot: 1, series, platform, formats: [fmt], ...(extra ? { topic: extra } : {}) }];
   } else if (items.length) {
     slots = items.slice(0, Math.max(count, 6)).map((it, k) => ({ slot: k + 1, series: it.series, platform: it.platform, formats: [it.format], topic: it.topic, why: it.why,
-      trending: !!it.trending, plan_item_id: Number(it.id), scheduled_for: at(it.day, it.slot_time || firstTime(settings, it.platform)),
+      ...(it.format === 'video' && it.script ? { script: it.script } : {}), trending: !!it.trending, plan_item_id: Number(it.id), scheduled_for: at(it.day, it.slot_time || firstTime(settings, it.platform)),
       ...(it.key_day ? { day: { name: it.key_day, date: it.day, angle: it.topic } } : {}) }));
   } else {
     slots = drafter.planSlots(settings, sync.recent, count);
@@ -124,22 +128,100 @@ async function draft(sync, { count, extra, reason, platform, format }) {
 
   const ready = [];
   for (const d of out.drafts) {
-    let media = [];
+    let media = []; const voiceFile = voiceFor(d.plan_item_id, d.video);
     if (d.photo) {
       try { media = await photoMedia(d.photo, d.alt_text); }
       catch (e) { log('warn', 'media', `Could not use the photo ${d.photo}: ${e.message}`); }
     }
     if (!media.length && d.format !== 'text' && (d.slides.length || d.video)) {
-      try { media = await renderMedia(d.format, d.slides, d.series, d.alt_text, d.slot, d.video); }
+      try { media = await renderMedia(d.format, d.slides, d.series, d.alt_text, d.slot, d.video, { voiceFile, platform: d.platform }); }
       catch (e) { log('warn', 'media', `Could not render the ${d.format} for "${d.title}", kept it as a text draft: ${e.message}`); d.format = 'text'; }
     }
-    ready.push({ platform: d.platform, series: d.series, format: d.format, title: d.title, body: d.body, note: d.note, idea_id: d.idea_id || null, media, scheduled_for: d.scheduled_for || null, plan_item_id: d.plan_item_id || null });
+    ready.push({ platform: d.platform, series: d.series, format: d.format, title: d.title, body: d.body, note: withCredits(d.note, media), idea_id: d.idea_id || null, media, scheduled_for: d.scheduled_for || null, plan_item_id: d.plan_item_id || null });
   }
   const { ids } = await call('worker/drafts', { drafts: ready }, 60000);
   const st = readJson(STATE, {}); st.unsent = [...(st.unsent || []), ...ids.map((id, i) => ({ id, ...ready[i] }))];
   if (day) st.days_done = [...(st.days_done || []), day.key].slice(-100);
   writeJson(STATE, st);
   return ids.length;
+}
+
+const withCredits = (note, media) => { const c = (media || []).flatMap((m) => m.credits || []); return c.length ? `Footage: ${c.join(', ')}. ${note || ''}`.slice(0, 500) : note; };
+// ── voice notes recorded ahead, for a planned video: kept on the droplet until that video is drafted
+const VOICES = path.join(MEDIA, 'voices');
+const voiceFor = (item, script) => { const v = item && (readJson(STATE, {}).voices || {})[item]; return v && script && v.hook === script.hook && fs.existsSync(v.file) ? v.file : null; };
+function saveVoice(file, name) { fs.mkdirSync(VOICES, { recursive: true }); const f = path.join(VOICES, name + (path.extname(file.path) || '.ogg')); fs.writeFileSync(f, file.data, { mode: 0o600 }); return f; }
+async function useVoice(target, file) { // target: 'i12' (a planned video) or 'p9' (a draft)
+  const id = Number(target.slice(1));
+  if (target[0] === 'p') { await telegram.send(env, `Got your voice for #${id}. Kora is re-cutting the video to it, about a minute.`); return telegramVoice(id, { data: fs.readFileSync(file), path: file }); }
+  const { items } = await call('worker/voice-targets', {}); const it = items.find((x) => Number(x.id) === id);
+  if (!it) throw new Error('That video is no longer waiting in the plan (it may be drafted already: reply to the draft instead)');
+  const st = readJson(STATE, {}); st.voices = { ...(st.voices || {}), [id]: { file, hook: it.script.hook } }; writeJson(STATE, st);
+  const left = items.filter((x) => !voiceFor(x.id, x.script)).length;
+  await telegram.send(env, `🎙 Saved for ${telegram.scriptLabel(it)}. Kora puts your voice on it when she makes the video, the day before. ${left ? `${left} script(s) still without a voice note.` : 'Every script has your voice now.'}`);
+}
+async function looseVoice(item, file) {
+  const st = readJson(STATE, {}); const n = (st.voiceN || 0) + 1; st.voiceN = n; writeJson(STATE, st);
+  const saved = saveVoice(file, `note-${n}-${Date.now()}`);
+  if (item) return useVoice('i' + item, saved);
+  const { items, posts } = await call('worker/voice-targets', {});
+  const targets = [...items.map((x) => ({ key: 'i' + x.id, label: (voiceFor(x.id, x.script) ? '✅ ' : '') + telegram.scriptLabel(x) })), ...posts.map((p) => ({ key: 'p' + p.id, label: `Draft #${p.id} · ${p.platform} · ${p.title || ''}` }))];
+  if (!targets.length) return telegram.send(env, 'No video is waiting for a voice note right now. Scripts arrive when you approve the month plan.');
+  const s2 = readJson(STATE, {}); s2.loose = { ...(s2.loose || {}), [n]: saved }; for (const k of Object.keys(s2.loose).slice(0, -40)) delete s2.loose[k]; writeJson(STATE, s2);
+  await telegram.askWhichVideo(env, n, targets);
+}
+async function pickVoice(n, target) {
+  if (!/^[ip]\d+$/.test(target)) return;
+  const f = (readJson(STATE, {}).loose || {})[n]; if (!f || !fs.existsSync(f)) throw new Error('That voice note is no longer here, send it again');
+  await useVoice(target, f);
+}
+// Writes the scripts that are missing for planned videos, saves them in the plan and sends them. resend: also the ones sent before.
+async function scripts(sync, { all = false, resend = false } = {}) {
+  const need = (sync.scriptItems || []).filter((i) => all || i.plan_status === 'approved').slice(0, 12); let made = [];
+  if (need.length) {
+    const drafter = await import('./drafter.mjs');
+    made = await drafter.videoScripts({ apiKey: env.ANTHROPIC_API_KEY, lessons: sync.lessons || [], items: need, photos: photos.list(), numbers: await kobocentNumbers() });
+    await call('worker/scripts', { items: made }, 30000); log('info', 'scripts', `Wrote ${made.length} video script(s)`);
+  }
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return `${made.length} script(s) written (Calendar shows them)`;
+  const { items } = await call('worker/voice-targets', {}); const ids = new Set(made.map((m) => Number(m.id))); const send = resend ? items : items.filter((i) => ids.has(Number(i.id)));
+  if (send.length) await telegram.send(env, `🎬 ${send.length} video script(s) follow, one message each. Reply to each with a voice note, or record them all and send them in any order: Kora asks which video each one is for.`);
+  for (const it of send) await telegram.sendScript(env, it, { recorded: !!voiceFor(it.id, it.script) });
+  return send.length ? `${send.length} script(s) sent to Telegram` : 'No planned videos need a script';
+}
+
+// ── news and trends, Mondays and Thursdays: the plan's radar, and a real story for the trending slots of the coming days
+async function radar(sync, force) {
+  const st = readJson(STATE, {});
+  if (!force && (![1, 4].includes(weekday()) || st.radarDay === today() || hhmm() < '05:30')) return null;
+  const month = today().slice(0, 7); if (!(sync.plans || []).some((p) => p.month === month)) return 'No plan for this month yet';
+  st.radarDay = today(); writeJson(STATE, st);
+  const drafter = await import('./drafter.mjs');
+  const slots = (sync.planItems || []).filter((i) => i.trending && i.source === 'kora' && i.day >= today());
+  const out = await drafter.newsRadar({ apiKey: env.ANTHROPIC_API_KEY, lessons: sync.lessons || [], slots, recent: sync.recent || [] });
+  await call('worker/radar', { month, radar: out.radar, fills: out.fills });
+  for (const f of out.fills) { const it = (sync.planItems || []).find((i) => Number(i.id) === f.item_id); if (it) { it.topic = f.topic; it.why = f.why; } } // today's drafts use it too
+  return `News scan: ${out.radar.length} stories, ${out.fills.length} trending slot(s) given a story`;
+}
+
+// ── a post at least 3 times the usual on its platform, with no reason given: ask once what helped
+async function askOutliers(sync) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || quiet(sync.settings)) return;
+  const st = readJson(STATE, {}); const asked = new Set(st.askedHelped || []);
+  for (const p of outliers(sync.recent || [])) {
+    if (p.helped || asked.has(Number(p.id))) continue;
+    await telegram.askHelped(env, p); asked.add(Number(p.id)); log('info', 'learning', `#${p.id} did far better than usual: asked what helped`);
+  }
+  const s2 = readJson(STATE, {}); s2.askedHelped = [...asked].slice(-100); writeJson(STATE, s2);
+}
+function outliers(recent) {
+  const out = [];
+  for (const pf of new Set(recent.map((p) => p.platform))) {
+    const rows = recent.filter((p) => p.platform === pf && p.status === 'published' && p.has_numbers); if (rows.length < 4) continue;
+    const e = rows.map((p) => Number(p.engagements) || 0).sort((a, b) => a - b); const mid = e[Math.floor((e.length - 1) / 2)];
+    out.push(...rows.filter((p) => Number(p.engagements) >= Math.max(10, 3 * mid)));
+  }
+  return out;
 }
 
 // One of Emmanuel's real photos as the post's image (copied, so the library file is never changed), with a preview in the control room.
@@ -157,12 +239,12 @@ async function photoMedia(file, alt) {
 }
 
 // Renders slides into image(s) or a video on the droplet, and stores a preview copy in the control room.
-async function renderMedia(format, slides, series, alt, tag = 0, video = null, voiceFile = null) {
+async function renderMedia(format, slides, series, alt, tag = 0, video = null, { voiceFile = null, platform = '' } = {}) {
   const render = require('./render');
   const dir = path.join(MEDIA, `${Date.now()}-${tag}`); const media = [];
   if (format === 'video' && video) {
-    const v = await require('./story').renderStory(video, dir, { series, look: video.look, voiceFile, photoFile: (f) => photos.fileFor(f) });
-    const m = { kind: 'video', mime: 'video/mp4', file: v.file, alt, spec: v.spec, seconds: v.seconds, voice: !!voiceFile };
+    const v = await require('./story').renderStory(video, dir, { series, look: video.look, voiceFile, clean: platform === 'tiktok', pexelsKey: env.PEXELS_API_KEY || '', photoFile: (f) => photos.fileFor(f) });
+    const m = { kind: 'video', mime: 'video/mp4', file: v.file, alt, spec: v.spec, seconds: v.seconds, voice: !!voiceFile, credits: v.credits };
     const up = await call('worker/media', { mime: 'video/mp4', data: fs.readFileSync(v.preview).toString('base64') }, 60000).catch((e) => { log('warn', 'media', `Preview upload failed: ${e.message}`); return null; });
     if (up) m.url = up.url;
     return [m];
@@ -217,6 +299,11 @@ async function publish(post) {
   } catch (e) {
     // The platform answered with an error before the post was created, so nothing went out: report failed (a person decides whether to retry)
     await report({ id: post.id, ok: false, error: e.message });
+    if (e.inbox) { // TikTok: the video is in his inbox, he finishes it in the app
+      log('info', 'publish', `#${post.id} is in the TikTok inbox`);
+      if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) await telegram.send(env, `#${post.id}: ${e.message}\n\nThe caption is in the next message (long-press to copy).`).then(() => telegram.send(env, e.caption)).catch(() => {});
+      return;
+    }
     if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `#${post.id} could not be posted: ${e.message}`).catch(() => {});
   }
 }
@@ -254,13 +341,17 @@ async function command(c, sync) {
       const post = posts[0]; if (!post) throw new Error(`Post #${id} was not found`);
       const drafter = await import('./drafter.mjs');
       const v = await drafter.makeVisual({ apiKey: env.ANTHROPIC_API_KEY, post, format: c.args?.format, lessons: sync.lessons || [], photos: photos.list() });
-      const media = await renderMedia(v.format, v.slides, post.series, v.alt_text, id, v.video);
+      const media = await renderMedia(v.format, v.slides, post.series, v.alt_text, id, v.video, { platform: post.platform });
       await call('worker/post-media', { id, format: v.format, media }, 30000);
       result = `#${id} now has a ${v.format}`;
       if (post.status === 'draft' && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) await telegram.sendDraft(env, { ...post, format: v.format, media }).catch(() => {});
     } else if (c.command === 'plan_month') {
       const month = /^\d{4}-\d{2}$/.test(c.args?.month || '') ? c.args.month : today().slice(0, 7);
       result = await planMonth(sync, month);
+    } else if (c.command === 'video_scripts') {
+      result = await scripts(sync, { all: true, resend: true });
+    } else if (c.command === 'scan_news') {
+      result = await radar(sync, true);
     } else if (c.command === 'review_now') {
       result = await review(sync, true);
     } else if (c.command === 'refresh_metrics') {
@@ -309,7 +400,7 @@ async function planMonth(sync, month) {
   const plan = await drafter.planMonth({ apiKey: env.ANTHROPIC_API_KEY, month, from, settings: sync.settings, days: keyDays, lessons: sync.lessons || [], review, numbers: await kobocentNumbers(), ideas: sync.ideas, notes, photos: photos.list() });
   await call('worker/plan', { month, thinking: plan.thinking, summary: { ...plan.summary, key_days: keyDays.map(({ date, name, kind }) => ({ date, name, kind })) }, items: plan.items }, 60000);
   log('info', 'plan', `Planned ${month}: ${plan.items.length} posts in ${Math.round((Date.now() - t0) / 1000)} s`);
-  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `Kora planned ${month}: ${plan.items.length} posts.\n\n${String(plan.thinking).slice(0, 1500)}\n\nOpen Calendar in the control room to read the whole plan, move or change posts, and approve it.`).catch(() => {});
+  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) telegram.send(env, `Kora planned ${month}: ${plan.items.length} posts.\n\n${String(plan.thinking).slice(0, 1500)}\n\nOpen Calendar in the control room to read the whole plan, move or change posts, and approve it. When you approve it, every video script comes here so you can record your voice-overs.`).catch(() => {});
   return `Planned ${month}: ${plan.items.length} posts`;
 }
 
@@ -407,7 +498,7 @@ async function telegramVoice(id, file) {
   const spec = JSON.parse(fs.readFileSync(v.spec, 'utf8'));
   const dir = path.join(MEDIA, `${Date.now()}-voice-${id}`); fs.mkdirSync(dir, { recursive: true });
   const voiceFile = path.join(dir, 'voice' + (path.extname(file.path) || '.ogg')); fs.writeFileSync(voiceFile, file.data);
-  const media = await renderMedia('video', [], post.series, v.alt, id, spec, voiceFile);
+  const media = await renderMedia('video', [], post.series, v.alt, id, spec, { voiceFile, platform: post.platform });
   await call('worker/post-media', { id, format: 'video', media }, 30000);
   log('info', 'media', `#${id} re-cut to Emmanuel's voice (${media[0].seconds} s)`);
   await telegram.sendDraft(env, { ...post, format: 'video', media });
@@ -422,6 +513,8 @@ async function cycle() {
   lastSync = sync;
   for (const c of sync.commands || []) await command(c, sync);
   for (const p of sync.due || []) await publish(p);
+
+  if (!sync.settings.paused && env.ANTHROPIC_API_KEY) await radar(sync).then((r) => r && log('info', 'radar', r)).catch((e) => log('warn', 'radar', `News scan failed: ${e.message}`));
 
   // the daily drafts: once a day after DRAFT_TIME, unless paused or drafts are already piling up unread
   const s = sync.settings; const st = readJson(STATE, {});
@@ -439,6 +532,14 @@ async function cycle() {
       st2.planTried = { ...(st2.planTried || {}), [sync.needPlan]: today() }; writeJson(STATE, st2);
       await planMonth(sync, sync.needPlan).catch((e) => log('error', 'plan', `Planning ${sync.needPlan} failed: ${e.message}`));
     }
+    // scripts for the approved plan's videos (a failed try waits for the next day)
+    const need = (sync.scriptItems || []).filter((i) => i.plan_status === 'approved').map((i) => i.id).join(',');
+    const st3 = readJson(STATE, {});
+    if (need && st3.scriptsTried !== today() + ':' + need) {
+      st3.scriptsTried = today() + ':' + need; writeJson(STATE, st3);
+      await scripts(sync).catch((e) => log('error', 'scripts', `Writing video scripts failed: ${e.message}`));
+    }
+    await askOutliers(sync).catch((e) => log('warn', 'learning', e.message));
     await review(sync).catch((e) => log('error', 'review', `Weekly review failed: ${e.message}`));
     await answerComments(sync).catch((e) => log('warn', 'comments', e.message));
   }
@@ -466,6 +567,10 @@ async function telegramLoop() {
       await telegram.poll(env, (action, id, body) => call('worker/decision', { action, id, body }), log, 25, () => sendWaiting().catch((e) => log('warn', 'telegram', e.message)), {
         commentDecision: (id, action, n, text) => call('worker/comment-decision', { id, action: action === 'pick' ? 'pick' : action, n, text }),
         onComment: (c) => telegramComment(c).catch((e) => telegram.send(env, 'Kora could not answer that comment: ' + e.message).catch(() => {})),
+        onLooseVoice: (item, file) => looseVoice(item, file).catch((e) => telegram.send(env, `Could not use that voice note: ${e.message}`).catch(() => {})),
+        onVoicePick: (n, target) => pickVoice(n, target).catch((e) => telegram.send(env, `Could not use that voice note: ${e.message}`).catch(() => {})),
+        onHelped: (id, text) => call('worker/helped', { id, text }),
+        onScripts: async () => { const { items } = await call('worker/voice-targets', {}); if (!items.length) return telegram.send(env, 'No planned video has a script yet. They are written when you approve the month plan.'); for (const it of items) await telegram.sendScript(env, it, { recorded: !!voiceFor(it.id, it.script) }); },
         onVoice: (id, file) => telegramVoice(id, file).catch((e) => telegram.send(env, `Could not put your voice on #${id}: ${e.message}`).catch(() => {})),
       });
     }

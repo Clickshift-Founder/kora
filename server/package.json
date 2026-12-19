@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node worker.js",
-    "check": "node --check worker.js && node --check render.js && node --check linkedin.js && node --check telegram.js && node --check photos.js && node --check facebook.js && node --check x.js && node --check youtube.js && node --check youtube-token.js && node --check tiktok.js && node --check days.js && node --check story.js && node --check music.js && node --check drafter.mjs"
+    "check": "node --check worker.js && node --check render.js && node --check linkedin.js && node --check telegram.js && node --check photos.js && node --check facebook.js && node --check x.js && node --check youtube.js && node --check youtube-token.js && node --check tiktok.js && node --check days.js && node --check story.js && node --check nature.js && node --check footage.js && node --check music.js && node --check drafter.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

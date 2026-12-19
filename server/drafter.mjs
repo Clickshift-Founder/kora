@@ -12,25 +12,29 @@ export const MODEL = 'claude-opus-5-5';
 // (the month plan, at 32k tokens with web search, did on 2026-12-18).
 const send = (client, params) => client.beta.messages.stream(params).finalMessage();
 
-const SERIES = ['bitya', 'from2045', 'build_notes', 'money_truths', 'nations', 'sunday', 'other'];
+const SERIES = ['bitya', 'from2045', 'build_notes', 'money_truths', 'nations', 'sunday', 'better', 'work', 'other'];
 const PLATFORMS = ['linkedin', 'x', 'facebook', 'instagram', 'tiktok', 'youtube'];
 const FORMATS = ['text', 'image', 'carousel', 'video'];
 
 // Which platforms suit each series (voice guide §6), best first.
 const SERIES_PLATFORMS = {
-  bitya: ['linkedin', 'facebook', 'instagram'], from2045: ['linkedin', 'x'], build_notes: ['linkedin', 'x'],
-  money_truths: ['facebook', 'linkedin', 'tiktok'], nations: ['linkedin', 'x'], sunday: ['facebook'], other: ['linkedin'],
+  bitya: ['linkedin', 'facebook', 'instagram'], from2045: ['linkedin', 'facebook', 'x'], build_notes: ['linkedin', 'facebook', 'x'],
+  money_truths: ['facebook', 'linkedin', 'tiktok'], nations: ['linkedin', 'facebook', 'x'], sunday: ['facebook'], other: ['linkedin', 'facebook'],
+  better: ['facebook', 'tiktok', 'youtube', 'instagram'], work: ['linkedin', 'facebook', 'x'],
 };
 // Formats Kora may choose per series. Video is a short text-slide video (no face, no voice).
 // Founder, 2026-12-15: "our multimedia can be dynamic: image, carousel, video, my pictures, designs" — every series can carry a visual.
 const SERIES_FORMATS = {
   bitya: ['text', 'image', 'carousel'], from2045: ['text', 'image', 'carousel', 'video'], build_notes: ['text', 'image', 'carousel', 'video'],
   money_truths: ['text', 'image', 'carousel', 'video'], nations: ['text', 'image', 'carousel'], sunday: ['text', 'image', 'carousel'], other: ['text', 'image', 'carousel'],
+  better: ['image', 'video', 'text', 'carousel'], work: ['text', 'image', 'carousel', 'video'],
 };
 
 const SLIDE = {
-  type: 'object', additionalProperties: false, required: ['kicker', 'heading', 'text'],
+  type: 'object', additionalProperties: false, required: ['layout', 'scene', 'kicker', 'heading', 'text'],
   properties: {
+    layout: { type: 'string', enum: ['classic', 'quote', 'number', 'versus', 'steps', 'nature'], description: 'The design of this card. quote: one line worth saving. number: heading is ONE figure or word of at most 6 characters, shown huge. versus: text is two sides split by "|" (old way | better way). steps: text is 2 to 5 short steps split by "|". nature: words over a drawn landscape. classic: heading and text.' },
+    scene: { type: 'string', enum: ['', 'sunrise', 'ocean', 'mountains', 'forest', 'stars', 'rain', 'dunes'], description: 'For the nature layout: the landscape that fits the words. Empty otherwise.' },
     kicker: { type: 'string', description: 'Tiny label above the heading, 1 to 4 words (e.g. "From 2045", "Bitya asks"). Empty string if none.' },
     heading: { type: 'string', description: 'The big line on the slide. At most 12 words.' },
     text: { type: 'string', description: 'Supporting text on the slide. At most 40 words. Empty string if none.' },
@@ -39,19 +43,24 @@ const SLIDE = {
 // A script-led video (server/story.js renders it). Founder, 2026-12-18: "generate scripts for videos and build really powerful
 // videos": the hook stops the scroll, each scene is one beat, captions carry the words for people watching without sound.
 const VIDEO = {
-  type: 'object', additionalProperties: false, required: ['hook', 'hook_caption', 'scenes', 'cta', 'music'],
+  type: 'object', additionalProperties: false, required: ['style', 'hook', 'hook_caption', 'hook_nature', 'hook_footage', 'scenes', 'cta', 'music'],
   properties: {
+    style: { type: 'string', enum: ['designed', 'nature'], description: 'designed: his brand cards and photos. nature: a faceless video, words over moving nature in every scene; best for motivation, life lessons and slow, true ideas.' },
+    hook_nature: { type: 'string', enum: ['', 'sunrise', 'ocean', 'mountains', 'forest', 'stars', 'rain', 'dunes'], description: 'nature style: the scene behind the hook. Empty otherwise.' },
+    hook_footage: { type: 'string', description: 'nature style: 2 to 4 plain words to find a free clip for the hook, nature or objects only, no people ("storm clouds timelapse"). Empty otherwise.' },
     hook: { type: 'string', description: 'Video only: the first words on screen, at most 8, a sharp question or a surprising TRUE claim. Empty for other formats.' },
     hook_caption: { type: 'string', description: 'What he says over the hook, at most 16 words. Empty for other formats.' },
     scenes: {
       type: 'array', description: 'Video only: 4 to 7 scenes, one beat each, building to a payoff. Empty for other formats.',
       items: {
-        type: 'object', additionalProperties: false, required: ['on_screen', 'caption', 'seconds', 'photo'],
+        type: 'object', additionalProperties: false, required: ['on_screen', 'caption', 'seconds', 'photo', 'nature', 'footage'],
         properties: {
           on_screen: { type: 'string', description: 'At most 7 words, big on screen.' },
           caption: { type: 'string', description: 'What he says in this scene (burned in as a subtitle), at most 20 words, his voice.' },
           seconds: { type: 'number', description: '2.5 to 6.' },
           photo: { type: 'string', description: 'File name of one of his real photos to sit behind this scene, or empty. At most 2 scenes with a photo.' },
+          nature: { type: 'string', enum: ['', 'sunrise', 'ocean', 'mountains', 'forest', 'stars', 'rain', 'dunes'], description: 'nature style: the scene that says what the words say (rain for a hard season, sunrise for a start). Change it every scene. Empty otherwise.' },
+          footage: { type: 'string', description: 'nature style: 2 to 4 plain words to find a free clip for this scene, nature or objects only, no people. Empty otherwise.' },
         },
       },
     },
@@ -120,6 +129,22 @@ How to work:
 - Live Kobocent numbers may be given in the message: use only those, rounded down ("over 300 people"), say when they are from,
   and only in posts about building Kobocent. Never revenue, trading, yield or balance figures, and never Kobocent and ClickShift
   in the same post.
+- Be inventive (founder, 2026-12-19: "crazily creative"). Never give two posts in a row the same shape. Reach for: a letter, a
+  dialogue, a tiny story with a turn, an unexpected comparison (a market, a generator, a danfo, a river), a before and after, a
+  one-line truth with room around it, a list that breaks its own pattern, a question nobody asks. Pick the card layout that makes
+  the idea land (a figure: number; a choice: versus; a how-to: steps; a line to save: quote or nature) and mix layouts inside a
+  carousel. Surprise comes from the idea; it must stay true, kind and useful.
+- Emmanuel is a thought leader on every channel, Facebook included: take a clear position, show the reasoning, give the reader
+  something to do. On Facebook write as a wise friend with evidence, never as a lecturer.
+- "better" (Better every day) helps a person become a better version of themselves: motivation that ends in an action, life hacks
+  he would really use, solving problems, discipline, learning, and building in the era of technology and AI. One idea and one thing
+  to do today. No cliches, no fake studies, no "hustle" shaming, no health or money promises. Personal stories only from the facts.
+- "work" (The future of work) is where QuantumHire lives: finding work, hiring, CVs, interviews, skills, AI at work. Teach first;
+  at most one in two posts names QuantumHire, always as something he built, with only what the facts say.
+- If a page or institution is truly the subject of a Facebook, LinkedIn or X post, the note may name at most two official pages he
+  could tag after it is posted ("Tag after posting: ..."). Never to fish for reach, and never in an attack.
+- Some recent posts carry "what helped" (a tag, a share by a big page). Their numbers are partly from that push: learn from the
+  tactic, do not credit the topic, series or format alone.
 - A slot may come from this month's plan with a TOPIC: write about that topic, the plan already balanced the month.
 
 <voice_guide>
@@ -145,6 +170,7 @@ export function planSlots(settings, recent, count) {
   const made = {};
   for (const p of recent || []) if (Number(p.created_at) > weekAgo && p.status !== 'skipped') made[p.series] = (made[p.series] || 0) + 1;
   const enabledPlatforms = PLATFORMS.filter((p) => settings.platforms?.[p]?.enabled);
+  const busy = (p) => (recent || []).filter((x) => x.platform === p && Number(x.created_at) > weekAgo && x.status !== 'skipped').length;
   const isWeekend = ['Saturday', 'Sunday'].includes(weekday());
   const wants = Object.entries(settings.series || {})
     .filter(([k, v]) => v.enabled && v.per_week > 0 && (k !== 'sunday' || isWeekend))
@@ -165,7 +191,10 @@ export function planSlots(settings, recent, count) {
   const slots = [];
   for (const w of wants) {
     if (slots.length >= count) break;
-    const platform = (SERIES_PLATFORMS[w.series] || ['linkedin']).find((p) => enabledPlatforms.includes(p)) || enabledPlatforms[0] || 'linkedin';
+    const fits = (SERIES_PLATFORMS[w.series] || ['linkedin']).filter((p) => enabledPlatforms.includes(p) && !['youtube', 'tiktok'].includes(p));
+    // of the channels that suit this series, the one that had the least this week (so Facebook gets his ideas too, not only LinkedIn)
+    const load = (p) => busy(p) + slots.filter((s) => s.platform === p).length;
+    const platform = [...fits].sort((a, b) => load(a) - load(b))[0] || enabledPlatforms[0] || 'linkedin';
     const options = SERIES_FORMATS[w.series] || ['text'];
     const visualOptions = options.filter((x) => x !== 'text');
     const wantVisual = visualOptions.length && platform !== 'x' && (total === 0 ? slots.length % 4 !== 3 : visuals / total < 0.75);
@@ -192,10 +221,11 @@ export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extr
   const client = new Anthropic({ apiKey });
   const recentLines = (recent || []).slice(0, 25).map((p) => {
     const nums = p.has_numbers ? ` | impressions ${p.impressions ?? '?'}, engagements ${p.engagements}` : '';
-    return `- #${p.id} ${p.series} on ${p.platform} (${p.status}${nums}): ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 220)}`;
+    const helped = p.helped ? ` | what helped: ${String(p.helped).slice(0, 160)}` : '';
+    return `- #${p.id} ${p.series} on ${p.platform} (${p.status}${nums}${helped}): ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 220)}`;
   }).join('\n') || '(none yet)';
   const ideaLines = (ideas || []).map((i) => `- idea ${i.id}${i.series ? ` [${i.series}]` : ''}: ${String(i.text).replace(/\s+/g, ' ').slice(0, 600)}`).join('\n') || '(none)';
-  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.trending ? ' — TRENDING: about this week\'s news' : ''}${s.day ? ` — DAY: ${s.day.name} on ${s.day.date}. Angle: ${s.day.angle} Mark the day in his voice as a thought leader; the image card names the day. Nothing that is not in the facts. It is already scheduled for that day.` : ''}${s.topic ? ` — TOPIC (this month's plan): ${s.topic}${s.why ? ` (why: ${s.why})` : ''}` : ''}`).join('\n');
+  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.trending ? ' — TRENDING: about this week\'s news' : ''}${s.day ? ` — DAY: ${s.day.name} on ${s.day.date}. Angle: ${s.day.angle} Mark the day in his voice as a thought leader; the image card names the day. Nothing that is not in the facts. It is already scheduled for that day.` : ''}${s.topic ? ` — TOPIC (this month's plan): ${s.topic}${s.why ? ` (why: ${s.why})` : ''}` : ''}${s.script ? ` — THE VIDEO SCRIPT IS ALREADY WRITTEN (he may have recorded it): copy it into "video" unchanged and write only the caption, title and note. Script: ${JSON.stringify({ hook: s.script.hook, hook_caption: s.script.hook_caption, scenes: (s.script.scenes || []).map((x) => x.caption || x.on_screen), cta: s.script.cta })}` : ''}`).join('\n');
   const photoLines = (photos || []).map((p) => `- ${p.file}: ${p.caption}${p.auto ? ' (auto)' : ''}`).join('\n');
 
   const user = `Today is ${weekday()}, ${lagosDate()} (Abuja).
@@ -250,7 +280,7 @@ ${photoLines ? `\nEmmanuel's real photos (for an image post, set "photo" to one 
     const format = s.formats.includes(d.format) ? d.format : 'text';
     const slides = Array.isArray(d.slides) ? d.slides.slice(0, format === 'image' ? 1 : 8) : [];
     const photo = format === 'image' && (photos || []).some((p) => p.file === d.photo) ? d.photo : '';
-    const video = format === 'video' && d.video && String(d.video.hook || '').trim() && (d.video.scenes || []).length >= 2
+    const video = format === 'video' && s.script ? s.script : format === 'video' && d.video && String(d.video.hook || '').trim() && (d.video.scenes || []).length >= 2
       ? { ...d.video, scenes: d.video.scenes.slice(0, 7).map((x) => ({ ...x, photo: (photos || []).some((p) => p.file === x.photo) ? x.photo : '' })) } : null;
     const fmt = format === 'video' && !video && !slides.length ? 'text' : format !== 'text' && !slides.length && !photo && !video ? 'text' : format;
     return { ...d, series: s.series, platform: s.platform, format: fmt, slides, photo, video, scheduled_for: s.scheduled_for || null, plan_item_id: s.plan_item_id || null };
@@ -350,19 +380,29 @@ async function ask({ apiKey, lessons = [], user, schema, search = 0, effort = 'h
 }
 
 const str = { type: 'string' };
+// News and trends (founder, 2026-12-19: "let Kora's plan also capture news and trends")
+const RADAR_ITEM = {
+  type: 'object', additionalProperties: false, required: ['headline', 'source', 'date', 'url', 'angle'],
+  properties: {
+    headline: { type: 'string', description: 'The story or trend in one plain line.' }, source: { type: 'string', description: 'Who reported it.' },
+    date: { type: 'string', description: 'YYYY-MM-DD of the report, or the month for a trend.' }, url: { type: 'string', description: 'The page from the search results, or empty.' },
+    angle: { type: 'string', description: 'What Emmanuel can say about it that others are not saying, one line.' },
+  },
+};
 // ── The month plan (founder, 2026-12-18: "every month I should see Kora's plan for the month and her thoughts behind it")
 const PLAN_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['thinking', 'summary', 'items'],
   properties: {
     thinking: { type: 'string', description: 'Kora\'s thoughts behind the plan, to Emmanuel, 200 to 450 words, plain paragraphs: what this month is for, what last month taught (with the numbers if any), why this mix of series, platforms and formats, which key days and why, the resources it will draw on (facts, his photos, his ideas, live Kobocent numbers, the news), and what it wants from him (a photo, a story, a voice-over).' },
     summary: {
-      type: 'object', additionalProperties: false, required: ['goals', 'weekly_focus', 'resources', 'video_plan', 'asks'],
+      type: 'object', additionalProperties: false, required: ['goals', 'weekly_focus', 'resources', 'video_plan', 'asks', 'radar'],
       properties: {
         goals: { type: 'array', items: str, description: '2 to 4 goals for the month, each one line.' },
         weekly_focus: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['week', 'focus'], properties: { week: str, focus: str } } },
         resources: { type: 'array', items: str, description: 'What the posts will draw on.' },
         video_plan: { type: 'string', description: 'One or two lines: how many videos, where, what kind.' },
         asks: { type: 'array', items: str, description: 'What Kora needs from Emmanuel this month (a photo of X, a story about Y, a voice-over). May be empty.' },
+        radar: { type: 'array', items: RADAR_ITEM, description: 'News and trends found by searching, 4 to 8, the ones that matter most to his audience this month. Only what the search really returned.' },
       },
     },
     items: {
@@ -405,10 +445,16 @@ ${notes ? `\nEmmanuel's notes for this plan (follow them): ${notes}\n` : ''}${nu
 ${photos.length ? `He has ${photos.length} real photos in his library (Kora can use them in image posts and video scenes).\n` : ''}
 Rules for the plan: about ${Math.max(1, Number(settings.drafts_per_day) || 3)} posts on a busy day, fewer on quiet ones, never above a
 platform's daily cap; meet each series' weekly target; about 60% carry a visual; when YouTube or TikTok is on, 2 to 3 videos a week
-there; one trending slot a week on his subjects (its topic is the theme, the story is chosen on the day); vary openings and formats;
-spread the month so it builds (a thread of ideas, not random posts). You may search the web for events in his fields this month
-(fintech, stablecoins, African trade, AI, education, governance) that are worth a post, and say so in "why".`;
-  const { out, usage } = await ask({ apiKey, lessons, user, schema: PLAN_SCHEMA, search: 4, effort: 'high', max_tokens: 32000 });
+there, and at least one of them in the faceless nature style; two or three trending slots a week on his subjects (name the story in the
+topic when it is already known and will still matter that day, otherwise the theme: the story is chosen that week). Facebook carries
+all sides of him, not only Sunday and payments: "better" posts through the week, "work", and at least one thought-leadership post a
+week ("nations", "from2045" or "build_notes"). Posts marked "what helped" below had a push (a tag, a share): repeat the tactic where
+it is honest, and do not plan more of a topic only because of them. Vary openings and formats;
+spread the month so it builds (a thread of ideas, not random posts). FIRST search the web for this month's news, events and trends in his
+fields (the naira, the cost of living and CBN policy, stablecoins and payments, African trade, AI and jobs, hiring, education,
+governance, and what people are talking about on self-improvement and work). Put the best in "radar" with source and date, plan posts
+from them, and say so in "why".`;
+  const { out, usage } = await ask({ apiKey, lessons, user, schema: PLAN_SCHEMA, search: 8, effort: 'high', max_tokens: 32000 });
   const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
   const cap = Object.fromEntries(enabled.map((p) => [p, Number(settings.platforms[p].daily_cap) || 1])); const used = {};
   out.items = (out.items || []).filter((it) => {
@@ -425,9 +471,11 @@ function summarise(review) {
   const rows = (review.posts || []).filter((p) => p.status === 'published');
   const withN = rows.filter((p) => p.impressions != null || p.reactions != null);
   const eng = (p) => (Number(p.reactions) || 0) + (Number(p.comments) || 0) + (Number(p.shares) || 0) + (Number(p.saves) || 0);
-  const by = (k) => { const m = {}; for (const p of withN) { const g = (m[p[k]] ||= { n: 0, imp: 0, eng: 0 }); g.n++; g.imp += Number(p.impressions) || 0; g.eng += eng(p); } return Object.entries(m).map(([key, g]) => `${key}: ${g.n} post(s), avg ${Math.round(g.imp / g.n)} views, avg ${Math.round(g.eng / g.n)} engagements`).join('; '); };
+  const by = (k) => { const m = {}; for (const p of withN.filter((x) => !x.helped)) { const g = (m[p[k]] ||= { n: 0, imp: 0, eng: 0 }); g.n++; g.imp += Number(p.impressions) || 0; g.eng += eng(p); } return Object.entries(m).map(([key, g]) => `${key}: ${g.n} post(s), avg ${Math.round(g.imp / g.n)} views, avg ${Math.round(g.eng / g.n)} engagements`).join('; '); };
+  const pushed = withN.filter((p) => p.helped).map((p) => `#${p.id} (${p.series}, ${p.platform}): ${eng(p)} engagements, what helped: ${p.helped}`).join('; ');
+  const plain = withN.filter((p) => !p.helped).map(eng).sort((a, b) => a - b); const mid = plain.length ? plain[Math.floor(plain.length / 2)] : null;
   const skipped = (review.posts || []).filter((p) => p.status === 'skipped').length, drafted = (review.posts || []).filter((p) => p.source === 'kora').length;
-  return `${rows.length} published, ${withN.length} with numbers. By series: ${by('series') || '—'}. By platform: ${by('platform') || '—'}. By format: ${by('format') || '—'}. He skipped ${skipped} of ${drafted} drafts.`;
+  return `${rows.length} published, ${withN.length} with numbers. By series: ${by('series') || '—'}. By platform: ${by('platform') || '—'}. By format: ${by('format') || '—'}.${mid != null ? ` A usual post without a push gets ${mid} engagements (median).` : ''}${pushed ? ` Posts with a push (leave them out when judging topics): ${pushed}.` : ''} He skipped ${skipped} of ${drafted} drafts.`;
 }
 
 // ── Weekly self-review (founder, 2026-12-18: "a way that Kora self-improves")
@@ -443,7 +491,7 @@ const REVIEW_SCHEMA = {
 };
 export async function weeklyReview({ apiKey, week, review, lessons = [] }) {
   const posts = (review.posts || []).map((p) => {
-    const nums = p.impressions != null || p.reactions != null ? ` | views ${p.impressions ?? '?'}, reactions ${p.reactions ?? 0}, comments ${p.comments ?? 0}, shares ${p.shares ?? 0}, saves ${p.saves ?? 0}` : '';
+    const nums = p.impressions != null || p.reactions != null ? ` | views ${p.impressions ?? '?'}, reactions ${p.reactions ?? 0}, comments ${p.comments ?? 0}, shares ${p.shares ?? 0}, saves ${p.saves ?? 0}${p.helped ? ` | WHAT HELPED (he says): ${p.helped}` : ''}` : '';
     const edited = p.original_body && p.original_body !== p.body ? `\n  HE EDITED IT. Kora wrote: ${String(p.original_body).replace(/\s+/g, ' ').slice(0, 400)}\n  He published: ${String(p.body).replace(/\s+/g, ' ').slice(0, 400)}` : `\n  ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 300)}`;
     return `- #${p.id} ${p.series} on ${p.platform}, ${p.format}, ${p.status}${p.source === 'admin' ? ' (written by him)' : ''}${nums}${edited}`;
   }).join('\n');
@@ -461,7 +509,8 @@ ${(review.lessons || []).map((l) => `- [${l.status}] ${l.kind}: ${l.text}`).join
 
 How to judge: engagement per view beats raw views; a skipped draft means he did not want it; his edits show his real voice (what he
 cuts, adds or softens is the strongest signal you have). With few numbers, say "early signal" and prefer lessons about his edits and
-skips. Propose a "rule" only when it would change what Kora does (format mix, hooks, length, posting times, topics to drop or add).`;
+skips. One post far above the rest is an outlier: if it has "what helped", the lesson is the tactic (and when it is honest to repeat
+it), never "more of this topic"; if it has none, say it may be luck until a second post repeats it. Propose a "rule" only when it would change what Kora does (format mix, hooks, length, posting times, topics to drop or add).`;
   const { out } = await ask({ apiKey, lessons, user, schema: REVIEW_SCHEMA, effort: 'high', max_tokens: 12000 });
   return out;
 }
@@ -502,4 +551,46 @@ Then decide (Kora may post a "reply" as him without asking, so be careful; when 
   if (!['reply', 'needs_emmanuel', 'no_reply'].includes(out.decision)) out.decision = 'needs_emmanuel';
   if (!(out.best >= 0 && out.best < out.options.length)) { out.best = 0; if (out.decision === 'reply') out.decision = 'needs_emmanuel'; }
   return out;
+}
+
+// ── News and trends scan, twice a week: refreshes the plan's radar and gives the coming trending slots a real story
+const RADAR_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['radar', 'fills'],
+  properties: {
+    radar: { type: 'array', items: RADAR_ITEM, description: '4 to 8 stories or trends from the last 7 days, most useful first.' },
+    fills: { type: 'array', description: 'One per slot listed, when a story fits it.', items: { type: 'object', additionalProperties: false, required: ['item_id', 'topic', 'why'], properties: { item_id: { type: 'integer' }, topic: str, why: str } } },
+  },
+};
+export async function newsRadar({ apiKey, lessons = [], slots = [], recent = [] }) {
+  const user = `Today is ${weekday()}, ${lagosDate()} (Abuja). Search the web for what is new in the last 7 days on Emmanuel's subjects: the naira, the cost
+of living and CBN policy; stablecoins and payments in Africa; African trade and tech; AI and jobs; hiring and skills; education;
+governance; and what people are discussing about work and becoming better. Check each story in a second source where you can. Keep only what
+the search really returned, with its source and date. Leave out partisan fights, tragedy used for reach, price calls and rumours.
+
+Trending slots coming up in the plan (give each the best-fitting story as its topic, specific enough to write from, with the source in "why"):
+${slots.map((s) => `- item ${s.id}: ${s.day}, ${s.platform}, series ${s.series}, now: ${s.topic}`).join('\n') || '(none)'}
+
+Already posted lately (do not repeat):
+${recent.slice(0, 12).map((p) => '- ' + String(p.body || '').replace(/\s+/g, ' ').slice(0, 120)).join('\n') || '(nothing)'}`;
+  const { out } = await ask({ apiKey, lessons, user, schema: RADAR_SCHEMA, search: 8, effort: 'medium', max_tokens: 12000 });
+  const ids = new Set(slots.map((s) => Number(s.id))); out.fills = (out.fills || []).filter((f) => ids.has(f.item_id) && String(f.topic).trim());
+  out.radar = (out.radar || []).slice(0, 8); return out;
+}
+
+// ── The month's video scripts, written together once the plan is approved, so he can record every voice-over in one sitting
+const SCRIPTS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['scripts'],
+  properties: { scripts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['item_id', 'video'], properties: { item_id: { type: 'integer' }, video: VIDEO } } } },
+};
+export async function videoScripts({ apiKey, lessons = [], items = [], photos = [], numbers = null }) {
+  const user = `Write the full script of each planned video below (one per item, all of them). He will read the captions aloud for the voice-over, so
+they must sound like speech. Make every video different from the others: another kind of hook, another shape. Use the faceless nature
+style for "better" videos and wherever a slow, true idea deserves it.
+
+${items.map((i) => `- item ${i.id}: ${i.day}, ${i.platform}, series ${i.series}: ${i.topic}${i.why ? ` (why: ${i.why})` : ''}`).join('\n')}
+${photos.length ? `\nHis real photos (at most 2 scenes a video, designed style):\n${photos.map((p) => `- ${p.file}: ${p.caption}`).join('\n')}\n` : ''}${numbersBlock(numbers)}`;
+  const { out } = await ask({ apiKey, lessons, user, schema: SCRIPTS_SCHEMA, effort: 'high', max_tokens: 32000 });
+  const ids = new Set(items.map((i) => Number(i.id))); const ok = new Set(photos.map((p) => p.file));
+  return (out.scripts || []).filter((s) => ids.has(s.item_id) && String(s.video?.hook || '').trim() && (s.video.scenes || []).length >= 2)
+    .map((s) => ({ id: s.item_id, script: { ...s.video, scenes: s.video.scenes.slice(0, 7).map((x) => ({ ...x, photo: ok.has(x.photo) ? x.photo : '' })) } }));
 }

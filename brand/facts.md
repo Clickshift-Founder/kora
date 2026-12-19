@@ -40,7 +40,7 @@ If a post needs a fact that is not here, write the post without it, or say in th
 - **Kobocent** (kobocent.com): a payments app on stablecoin rails. Buy stablecoins with local currency, send across borders,
   pay bills, withdraw to a bank. Tagline: "Multichain, powered by stablecoins." Co-founder: Faizah Naserian (from November 2026).
   Do not quote Kobocent user numbers, volumes or revenue unless Emmanuel gives them in an idea.
-- **QuantumHire**: hiring technology.
+- **QuantumHire** (quantumhire.co): an AI job-application platform he built and runs. Details in its own section below.
 - **ClickShift**: his solutions company. On his own accounts he may say ClickShift **built** Kobocent; never that it runs it.
   Never put Kobocent and ClickShift in the same post.
 
@@ -71,6 +71,36 @@ If a post needs a fact that is not here, write the post without it, or say in th
 - Gasless by design: users kept getting stuck holding USDT with no coin to pay the network fee, so Kobocent now pays it.
 - Testing with real money: every money feature is tested live with small amounts before users get it.
 
+## QuantumHire: what it does (for "The future of work" and Build notes; added 2026-12-19, from the product itself)
+Live at quantumhire.co. Its promise: "You stay in control. We do the legwork."
+- It searches more than 20 job sources and company career pages every day, scores each job against the person's profile on
+  10 checks, and leaves out the ones that don't fit. Paid plans get a morning and an afternoon search; the free plan one a day.
+- For a job that fits, it writes a CV and cover letter for that role from the person's real experience. It may reorder, emphasise
+  and reword; it never invents experience, skills or achievements. The letter is signed with the person's own name.
+- Nothing is sent until the person approves it. After that it fills the employer's form and submits it, and counts it as sent only when it
+  sees the employer's confirmation. If a form asks something it can't truthfully answer, it asks the person instead of guessing.
+- Some job sites need the person for a step (a "prove you are human" check, an account). It says so and hands over; say
+  "on many job sites", never "every job" or "any website".
+- A team of AI agents, each with one job: a profiler that learns who you are, a scanner, an evaluator, a tailor, an applicator and
+  a coach. QuantX is the assistant that answers questions on every page.
+- Also: a CV builder; a Growth page (skill gaps and a 90-day plan); interview prep (full round-by-round coaching on Elite);
+  "Your People" (free mentors, and the people hiring for your roles; Pro and Elite); answers drafted for application questions;
+  60 career families including health, development and NGO work, customer support and web3. Installs on a phone; alerts on Telegram.
+- Employers: post a role in one sentence at quantumhire.co/hire and get matched applicants with tailored CVs.
+- Plans: Starter free (2 applications every 30 days), Student $10 (6; students, NYSC corps members, recent graduates), Pro $20 (13),
+  Elite $35 (27). Pay in naira, or with stablecoins. Half price on every plan until the end of 31 December 2026: never mention
+  the offer after that date.
+- Never quote user numbers, success rates, interviews won or jobs landed, never promise a job or an interview, and never say who uses it,
+  unless Emmanuel gives it in an idea.
+
+## QuantumHire: lessons from building it (true stories)
+- One bad listing once stopped the whole morning search for days. Now a single bad item can never stop the rest. Lesson: design for
+  the one broken record, because it will come.
+- Guessing is worse than asking: when a form asked something the CV didn't answer, the right feature was a question, not a clever guess.
+- "Submitted" means the employer's page confirmed it. Anything else is shown as unconfirmed, with "check your email".
+- Fit beats volume: a job that scores low doesn't get a CV, even if it is easy to apply to.
+- Edits add to a CV, they don't replace it: a chat change once overwrote entries, so now changes are merged.
+
 ## Automation work (describe clients by sector and city, never by company name)
 - Since 2023, technical automations and product lead for an edtech running programmes in five countries: an AI admissions
   review workflow with a human checkpoint cut manual review time by 60%+; automated graduation checks and letters; a
@@ -82,7 +112,7 @@ If a post needs a fact that is not here, write the post without it, or say in th
   a two-way CRM sync: 65% less pre-sales review time, 40% more onboarding capacity with no added headcount.
 - A California manufacturer (2024): lead routing that improved lead response time by 85%.
 - A London proptech (2022–2023): a CRM built from scratch; lead qualification workflows cut manual sales effort by about 40%.
-- QuantumHire: a multi-agent AI platform he built (seven agents) that finds jobs, tailors CVs and applies after the user approves.
+- QuantumHire: see its own section.
 - Tools he uses: Make, Zapier, n8n, HubSpot, Salesforce, Airtable, Claude and OpenAI APIs, Python, Node.js, PostgreSQL.
 
 ## Never
