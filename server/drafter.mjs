@@ -224,7 +224,7 @@ export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extr
     const helped = p.helped ? ` | what helped: ${String(p.helped).slice(0, 160)}` : '';
     return `- #${p.id} ${p.series} on ${p.platform} (${p.status}${nums}${helped}): ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 220)}`;
   }).join('\n') || '(none yet)';
-  const ideaLines = (ideas || []).map((i) => `- idea ${i.id}${i.series ? ` [${i.series}]` : ''}: ${String(i.text).replace(/\s+/g, ' ').slice(0, 600)}`).join('\n') || '(none)';
+  const ideaLines = (ideas || []).map((i) => `- idea ${i.id}${i.series ? ` [${i.series}]` : ''}: ${String(i.text).replace(/\s+/g, ' ').slice(0, 1600)}`).join('\n') || '(none)';
   const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.trending ? ' — TRENDING: about this week\'s news' : ''}${s.day ? ` — DAY: ${s.day.name} on ${s.day.date}. Angle: ${s.day.angle} Mark the day in his voice as a thought leader; the image card names the day. Nothing that is not in the facts. It is already scheduled for that day.` : ''}${s.topic ? ` — TOPIC (this month's plan): ${s.topic}${s.why ? ` (why: ${s.why})` : ''}` : ''}${s.script ? ` — THE VIDEO SCRIPT IS ALREADY WRITTEN (he may have recorded it): copy it into "video" unchanged and write only the caption, title and note. Script: ${JSON.stringify({ hook: s.script.hook, hook_caption: s.script.hook_caption, scenes: (s.script.scenes || []).map((x) => x.caption || x.on_screen), cta: s.script.cta })}` : ''}`).join('\n');
   const photoLines = (photos || []).map((p) => `- ${p.file}: ${p.caption}${p.auto ? ' (auto)' : ''}`).join('\n');
 
