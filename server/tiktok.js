@@ -73,7 +73,7 @@ async function upload(url, bytes) {
 }
 // The video lands in his TikTok inbox as a draft. It is NOT posted yet, so this ends in an error the control room shows as
 // "needs a look", with inbox=true and the caption for Telegram. TikTok takes no caption with a draft.
-async function toInbox(t, bytes, caption, wait) {
+async function toInbox(t, bytes, caption, wait, cloned) {
   const init = await api(t, 'POST', '/post/publish/inbox/video/init/', { source_info: { source: 'FILE_UPLOAD', video_size: bytes.length, chunk_size: bytes.length, total_chunk_count: 1 } });
   if (!init.upload_url || !init.publish_id) throw new Error('TikTok did not return an upload address');
   await upload(init.upload_url, bytes);
@@ -84,7 +84,7 @@ async function toInbox(t, bytes, caption, wait) {
     if (s.status === 'FAILED') throw new Error(`TikTok could not take the draft: ${s.fail_reason || 'no reason given'}`);
     seen = ['SEND_TO_USER_INBOX', 'PUBLISH_COMPLETE'].includes(s.status);
   }
-  const e = new Error(`${seen ? 'Waiting in your TikTok inbox' : 'Sent to your TikTok inbox (TikTok is still processing it)'}: open the TikTok app → Inbox, tap the notification, paste the caption, choose who can see it and post. Then tap "I posted it by hand" here. Do not press Post now again: it would send a second copy.`);
+  const e = new Error(`${seen ? 'Waiting in your TikTok inbox' : 'Sent to your TikTok inbox (TikTok is still processing it)'}: open the TikTok app → Inbox, tap the notification, paste the caption, choose who can see it${cloned ? ', turn on "AI-generated content" (this video uses your cloned voice)' : ''} and post. Then tap "I posted it by hand" here. Do not press Post now again: it would send a second copy.`);
   e.inbox = true; e.caption = caption; throw e;
 }
 
@@ -96,7 +96,8 @@ async function publish(env, post, { onSave, wait = (ms) => new Promise((r) => se
   if (bytes.length > 64 * 1024 * 1024) throw new Error('This video is over 64 MB; post it by hand');
   const t = await accessToken(env, onSave);
   const caption = String(post.body || post.title || '').slice(0, 2200);
-  if (env.TIKTOK_MODE === 'inbox') return toInbox(t, bytes, caption, wait);
+  const cloned = v.voice_kind === 'clone';
+  if (env.TIKTOK_MODE === 'inbox') return toInbox(t, bytes, caption, wait, cloned);
   // TikTok asks apps to check the creator's options before every post (and to use only the privacy levels offered).
   const c = await api(t, 'POST', '/post/publish/creator_info/query/');
   const options = c.privacy_level_options || [];
@@ -105,10 +106,10 @@ async function publish(env, post, { onSave, wait = (ms) => new Promise((r) => se
   if (!privacy) throw new Error('TikTok offered no privacy level for this account right now; try again later');
   let init;
   try { init = await api(t, 'POST', '/post/publish/video/init/', {
-    post_info: { title: caption, privacy_level: privacy, disable_duet: !!c.duet_disabled, disable_comment: !!c.comment_disabled, disable_stitch: !!c.stitch_disabled, video_cover_timestamp_ms: 1000 },
+    post_info: { title: caption, privacy_level: privacy, disable_duet: !!c.duet_disabled, disable_comment: !!c.comment_disabled, disable_stitch: !!c.stitch_disabled, video_cover_timestamp_ms: 1000, ...(cloned ? { is_aigc: true } : {}) },
     source_info: { source: 'FILE_UPLOAD', video_size: bytes.length, chunk_size: bytes.length, total_chunk_count: 1 },
   }); } catch (e) {
-    if (/unaudited_client_can_only_post_to_private_accounts/.test(e.message)) return toInbox(t, bytes, caption, wait);
+    if (/unaudited_client_can_only_post_to_private_accounts/.test(e.message)) return toInbox(t, bytes, caption, wait, cloned);
     throw e;
   }
   if (!init.upload_url || !init.publish_id) throw new Error('TikTok did not return an upload address');

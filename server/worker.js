@@ -34,13 +34,14 @@ const tiktok = require('./tiktok');
 const days = require('./days');
 const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube }, tiktok: { name: 'TikTok', mod: tiktok } };
 const telegram = require('./telegram');
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 const KOBOCENT_NUMBERS = 'https://api.kobocent.com/api/stats/summary'; // public, read-only
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
 const STATE = path.join(__dirname, 'state.json');   // { lastDraftDay, unsent: [draft ids waiting for Telegram] }
 const MEDIA = path.join(__dirname, 'media');
 const photos = require('./photos'); // the photo library (server/photos.js)
+const voice = require('./voice'); // his own cloned voice (server/voice.js)
 
 function readEnv() {
   const out = {};
@@ -128,16 +129,19 @@ async function draft(sync, { count, extra, reason, platform, format }) {
 
   const ready = [];
   for (const d of out.drafts) {
-    let media = []; const voiceFile = voiceFor(d.plan_item_id, d.video);
+    let media = []; let vo = null;
     if (d.photo) {
       try { media = await photoMedia(d.photo, d.alt_text); }
       catch (e) { log('warn', 'media', `Could not use the photo ${d.photo}: ${e.message}`); }
     }
     if (!media.length && d.format !== 'text' && (d.slides.length || d.video)) {
-      try { media = await renderMedia(d.format, d.slides, d.series, d.alt_text, d.slot, d.video, { voiceFile, platform: d.platform }); }
+      try {
+        if (d.format === 'video' && d.video) vo = await voiceOver(d.video, d.platform, voiceFor(d.plan_item_id, d.video));
+        media = await renderMedia(d.format, d.slides, d.series, d.alt_text, d.slot, d.video, { voiceFile: vo?.file, voiceKind: vo?.kind, platform: d.platform });
+      }
       catch (e) { log('warn', 'media', `Could not render the ${d.format} for "${d.title}", kept it as a text draft: ${e.message}`); d.format = 'text'; }
     }
-    ready.push({ platform: d.platform, series: d.series, format: d.format, title: d.title, body: d.body, note: withCredits(d.note, media), idea_id: d.idea_id || null, media, scheduled_for: d.scheduled_for || null, plan_item_id: d.plan_item_id || null });
+    ready.push({ platform: d.platform, series: d.series, format: d.format, title: d.title, body: d.body, note: withCredits(d.note, media), idea_id: d.idea_id || null, media, scheduled_for: d.scheduled_for || null, plan_item_id: d.plan_item_id || null, compare: !!vo?.compare });
   }
   const { ids } = await call('worker/drafts', { drafts: ready }, 60000);
   const st = readJson(STATE, {}); st.unsent = [...(st.unsent || []), ...ids.map((id, i) => ({ id, ...ready[i] }))];
@@ -151,6 +155,56 @@ const withCredits = (note, media) => { const c = (media || []).flatMap((m) => m.
 const VOICES = path.join(MEDIA, 'voices');
 const voiceFor = (item, script) => { const v = item && (readJson(STATE, {}).voices || {})[item]; return v && script && v.hook === script.hook && fs.existsSync(v.file) ? v.file : null; };
 function saveVoice(file, name) { fs.mkdirSync(VOICES, { recursive: true }); const f = path.join(VOICES, name + (path.extname(file.path) || '.ogg')); fs.writeFileSync(f, file.data, { mode: 0o600 }); return f; }
+// Which voice a video gets: his own recording first, then his cloned voice (two videos in three, per platform), else captions and music.
+async function voiceOver(script, platform, own) {
+  if (own) return { file: own, kind: 'own' };
+  const st = readJson(STATE, {}); const v = st.myVoice;
+  if (!v || !v.on || !env.ELEVENLABS_API_KEY) return { file: null, kind: 'none' };
+  const n = (st.voiceTurn || {})[platform] || 0;
+  if (voice.turn(n) === 'clone') {
+    try {
+      const file = await voice.speak(env, v.id, require('./story').narration(script), path.join(MEDIA, 'spoken', `${Date.now()}.mp3`));
+      bumpTurn(platform); return { file, kind: 'clone' };
+    } catch (e) { log('warn', 'voice', `Cloned voice not used, the video has captions and music: ${e.message}`); return { file: null, kind: 'none' }; }
+  }
+  bumpTurn(platform); return { file: null, kind: 'none', compare: true };
+}
+function bumpTurn(p) { const st = readJson(STATE, {}); st.voiceTurn = { ...(st.voiceTurn || {}), [p]: ((st.voiceTurn || {})[p] || 0) + 1 }; writeJson(STATE, st); }
+const clonedVoice = () => { const v = readJson(STATE, {}).myVoice; return !!(v && v.on && env.ELEVENLABS_API_KEY); };
+// /myvoice on Telegram: make (send the notes, get a sample), yes / no (the sample's buttons), on, off, delete.
+async function myVoice(action) {
+  const say = (t) => telegram.send(env, t);
+  const save = (fn) => { const st = readJson(STATE, {}); fn(st); writeJson(STATE, st); };
+  const st = readJson(STATE, {});
+  if (action === 'on' || action === 'off') {
+    if (!st.myVoice) return say('There is no approved copy of your voice yet. Send /myvoice to make one.');
+    save((s) => { s.myVoice.on = action === 'on'; }); return say(action === 'on' ? 'Your cloned voice is on: two videos in three without a recording use it.' : 'Your cloned voice is off. Videos without a recording have captions and music.');
+  }
+  if (action === 'yes') {
+    if (!st.trialVoice) return say('That sample is no longer waiting. Send /myvoice to make a new one.');
+    const old = st.myVoice?.id; save((s) => { s.myVoice = { id: s.trialVoice, on: true, at: Date.now() }; delete s.trialVoice; });
+    if (old) await voice.forget(env, old).catch((e) => log('warn', 'voice', `The older voice was not deleted: ${e.message}`));
+    log('info', 'voice', 'Emmanuel approved his cloned voice');
+    return say('Done. From the next video, Kora reads for you when you have not recorded. Two in three use your voice and one has captions and music only, so we can compare. A note you record always wins. /myvoice off stops it, /myvoice delete removes it from the voice service.');
+  }
+  if (action === 'no' || action === 'delete') {
+    const key = action === 'no' ? 'trialVoice' : 'myVoice'; const id = action === 'no' ? st.trialVoice : st.myVoice?.id;
+    if (!id) return say('There is nothing to delete.');
+    if (action === 'delete') save((s) => { s.myVoice.on = false; });
+    await voice.forget(env, id); save((s) => { delete s[key]; });
+    return say(action === 'no' ? 'Deleted. A minute or two more of clear recordings, in a quiet room, helps most. Then /myvoice again.' : 'Your cloned voice is deleted from the voice service. Your own recordings here are untouched.');
+  }
+  if (action !== 'make') return say('Use /myvoice, /myvoice on, /myvoice off or /myvoice delete.');
+  if (!env.ELEVENLABS_API_KEY) return say('To copy your voice Kora needs an ElevenLabs key. Put ELEVENLABS_API_KEY in server/.env on the droplet (steps in README, "Your cloned voice"), then send /myvoice again. Never paste the key here.');
+  if (st.trialVoice) { await voice.forget(env, st.trialVoice).catch(() => {}); save((s) => { delete s.trialVoice; }); }
+  await say('Sending your saved voice notes to ElevenLabs to make the copy, about a minute.');
+  const { audioSeconds } = require('./story'); const work = path.join(MEDIA, `${Date.now()}-myvoice`);
+  const made = await voice.clone(env, MEDIA, { ffmpeg: env.FFMPEG_PATH || 'ffmpeg', audioSeconds, work });
+  save((s) => { s.trialVoice = made.id; });
+  const f = await voice.speak(env, made.id, voice.SAMPLE, path.join(work, 'sample.mp3'));
+  await telegram.sendVoiceSample(env, f, `Made from ${made.files} of your notes (${made.seconds} seconds). Listen: does it sound like you, accent included? Kora uses it only if you say yes.`);
+  log('info', 'voice', `Cloned voice made from ${made.files} note(s), waiting for his ear`);
+}
 async function useVoice(target, file) { // target: 'i12' (a planned video) or 'p9' (a draft)
   const id = Number(target.slice(1));
   if (target[0] === 'p') { await telegram.send(env, `Got your voice for #${id}. Kora is re-cutting the video to it, about a minute.`); return telegramVoice(id, { data: fs.readFileSync(file), path: file }); }
@@ -186,7 +240,7 @@ async function scripts(sync, { all = false, resend = false } = {}) {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return `${made.length} script(s) written (Calendar shows them)`;
   const { items } = await call('worker/voice-targets', {}); const ids = new Set(made.map((m) => Number(m.id))); const send = resend ? items : items.filter((i) => ids.has(Number(i.id)));
   if (send.length) await telegram.send(env, `🎬 ${send.length} video script(s) follow, one message each. Reply to each with a voice note, or record them all and send them in any order: Kora asks which video each one is for.`);
-  for (const it of send) await telegram.sendScript(env, it, { recorded: !!voiceFor(it.id, it.script) });
+  for (const it of send) await telegram.sendScript(env, it, { recorded: !!voiceFor(it.id, it.script), cloned: clonedVoice() });
   return send.length ? `${send.length} script(s) sent to Telegram` : 'No planned videos need a script';
 }
 
@@ -239,12 +293,12 @@ async function photoMedia(file, alt) {
 }
 
 // Renders slides into image(s) or a video on the droplet, and stores a preview copy in the control room.
-async function renderMedia(format, slides, series, alt, tag = 0, video = null, { voiceFile = null, platform = '' } = {}) {
+async function renderMedia(format, slides, series, alt, tag = 0, video = null, { voiceFile = null, voiceKind = null, platform = '' } = {}) {
   const render = require('./render');
   const dir = path.join(MEDIA, `${Date.now()}-${tag}`); const media = [];
   if (format === 'video' && video) {
     const v = await require('./story').renderStory(video, dir, { series, look: video.look, voiceFile, clean: platform === 'tiktok', pexelsKey: env.PEXELS_API_KEY || '', photoFile: (f) => photos.fileFor(f) });
-    const m = { kind: 'video', mime: 'video/mp4', file: v.file, alt, spec: v.spec, seconds: v.seconds, voice: !!voiceFile, credits: v.credits };
+    const m = { kind: 'video', mime: 'video/mp4', file: v.file, alt, spec: v.spec, seconds: v.seconds, voice: !!voiceFile, voice_kind: voiceKind || (voiceFile ? 'own' : 'none'), credits: v.credits };
     const up = await call('worker/media', { mime: 'video/mp4', data: fs.readFileSync(v.preview).toString('base64') }, 60000).catch((e) => { log('warn', 'media', `Preview upload failed: ${e.message}`); return null; });
     if (up) m.url = up.url;
     return [m];
@@ -341,10 +395,11 @@ async function command(c, sync) {
       const post = posts[0]; if (!post) throw new Error(`Post #${id} was not found`);
       const drafter = await import('./drafter.mjs');
       const v = await drafter.makeVisual({ apiKey: env.ANTHROPIC_API_KEY, post, format: c.args?.format, lessons: sync.lessons || [], photos: photos.list() });
-      const media = await renderMedia(v.format, v.slides, post.series, v.alt_text, id, v.video, { platform: post.platform });
+      const vo = v.format === 'video' && v.video ? await voiceOver(v.video, post.platform, null) : null;
+      const media = await renderMedia(v.format, v.slides, post.series, v.alt_text, id, v.video, { voiceFile: vo?.file, voiceKind: vo?.kind, platform: post.platform });
       await call('worker/post-media', { id, format: v.format, media }, 30000);
       result = `#${id} now has a ${v.format}`;
-      if (post.status === 'draft' && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) await telegram.sendDraft(env, { ...post, format: v.format, media }).catch(() => {});
+      if (post.status === 'draft' && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) await telegram.sendDraft(env, { ...post, format: v.format, media, compare: !!vo?.compare }).catch(() => {});
     } else if (c.command === 'plan_month') {
       const month = /^\d{4}-\d{2}$/.test(c.args?.month || '') ? c.args.month : today().slice(0, 7);
       result = await planMonth(sync, month);
@@ -570,7 +625,8 @@ async function telegramLoop() {
         onLooseVoice: (item, file) => looseVoice(item, file).catch((e) => telegram.send(env, `Could not use that voice note: ${e.message}`).catch(() => {})),
         onVoicePick: (n, target) => pickVoice(n, target).catch((e) => telegram.send(env, `Could not use that voice note: ${e.message}`).catch(() => {})),
         onHelped: (id, text) => call('worker/helped', { id, text }),
-        onScripts: async () => { const { items } = await call('worker/voice-targets', {}); if (!items.length) return telegram.send(env, 'No planned video has a script yet. They are written when you approve the month plan.'); for (const it of items) await telegram.sendScript(env, it, { recorded: !!voiceFor(it.id, it.script) }); },
+        onScripts: async () => { const { items } = await call('worker/voice-targets', {}); if (!items.length) return telegram.send(env, 'No planned video has a script yet. They are written when you approve the month plan.'); for (const it of items) await telegram.sendScript(env, it, { recorded: !!voiceFor(it.id, it.script), cloned: clonedVoice() }); },
+        onMyVoice: (a) => myVoice(a).catch((e) => { log('warn', 'voice', e.message); return telegram.send(env, `Your voice: ${e.message}`).catch(() => {}); }),
         onVoice: (id, file) => telegramVoice(id, file).catch((e) => telegram.send(env, `Could not put your voice on #${id}: ${e.message}`).catch(() => {})),
       });
     }

@@ -493,7 +493,7 @@ export async function weeklyReview({ apiKey, week, review, lessons = [] }) {
   const posts = (review.posts || []).map((p) => {
     const nums = p.impressions != null || p.reactions != null ? ` | views ${p.impressions ?? '?'}, reactions ${p.reactions ?? 0}, comments ${p.comments ?? 0}, shares ${p.shares ?? 0}, saves ${p.saves ?? 0}${p.helped ? ` | WHAT HELPED (he says): ${p.helped}` : ''}` : '';
     const edited = p.original_body && p.original_body !== p.body ? `\n  HE EDITED IT. Kora wrote: ${String(p.original_body).replace(/\s+/g, ' ').slice(0, 400)}\n  He published: ${String(p.body).replace(/\s+/g, ' ').slice(0, 400)}` : `\n  ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 300)}`;
-    return `- #${p.id} ${p.series} on ${p.platform}, ${p.format}, ${p.status}${p.source === 'admin' ? ' (written by him)' : ''}${nums}${edited}`;
+    return `- #${p.id} ${p.series} on ${p.platform}, ${p.format}${p.voice_kind ? ` (${{ own: 'his recorded voice', clone: 'his cloned voice', none: 'no voice, captions and music' }[p.voice_kind] || 'voice unknown'})` : ''}, ${p.status}${p.source === 'admin' ? ' (written by him)' : ''}${nums}${edited}`;
   }).join('\n');
   const user = `Weekly review ${week}. Look at the last four weeks honestly and learn.
 
@@ -506,6 +506,10 @@ Followers now: ${(review.followers || []).map((f) => `${f.platform} ${f.count}`)
 
 Lessons and rules already in place (do not repeat them; you may propose retiring one that the numbers now contradict):
 ${(review.lessons || []).map((l) => `- [${l.status}] ${l.kind}: ${l.text}`).join('\n') || '(none)'}
+
+Videos: compare the ones with a voice (recorded, cloned) with the ones without, on the same platform only. Say nothing about which does better until
+each kind has at least 5 published videos with numbers there; until then say how many there are. These numbers can show that a voice helps or
+hurts; they can never show why, so never explain a gap by his accent.
 
 How to judge: engagement per view beats raw views; a skipped draft means he did not want it; his edits show his real voice (what he
 cuts, adds or softens is the strongest signal you have). With few numbers, say "early signal" and prefer lessons about his edits and

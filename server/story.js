@@ -178,12 +178,14 @@ async function renderStory(spec, outDir, { series = 'other', look, photoFile = (
   let last = 'v0', chain = '', off = 0;
   for (let i = 1; i < frames.length; i++) { off += secs[i - 1]; const out = i === frames.length - 1 ? 'vout' : `x${i}`; chain += `;[${last}][v${i}]xfade=transition=${i === frames.length - 1 ? 'fade' : i % 3 === 0 ? 'slideup' : 'fade'}:duration=${FADE}:offset=${off.toFixed(3)}[${out}]`; last = out; }
   let filter = parts.join(';') + chain;
+  // his voice is levelled to the loudness the platforms expect; the music sits under it and dips further while he speaks, then comes back
+  const VOICE = 'highpass=f=70,loudnorm=I=-16:TP=-2:LRA=9,aresample=44100,aformat=channel_layouts=stereo,adelay=500|500';
   const audioIn = []; let amap = null;
   if (spec.music !== 'none') { args.push('-i', bed); audioIn.push('music'); }
   if (voiceFile && voiceLen > 1) { args.push('-i', voiceFile); audioIn.push('voice'); }
   const mi = inputs, vi = inputs + (audioIn.includes('music') ? 1 : 0);
-  if (audioIn.includes('voice') && audioIn.includes('music')) { filter += `;[${mi}:a]volume=0.12[m];[${vi}:a]adelay=500|500,volume=1.6,aresample=44100,aformat=channel_layouts=stereo[vo];[m][vo]amix=inputs=2:duration=first:normalize=0[aout]`; amap = '[aout]'; }
-  else if (audioIn.includes('voice')) { filter += `;[${vi}:a]adelay=500|500,volume=1.6[aout]`; amap = '[aout]'; }
+  if (audioIn.includes('voice') && audioIn.includes('music')) { filter += `;[${mi}:a]volume=0.4[m];[${vi}:a]${VOICE},asplit=2[vo][k0];[k0]apad[key];[m][key]sidechaincompress=threshold=0.015:ratio=9:attack=60:release=700[low];[low][vo]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=disabled[aout]`; amap = '[aout]'; }
+  else if (audioIn.includes('voice')) { filter += `;[${vi}:a]${VOICE}[aout]`; amap = '[aout]'; }
   else if (audioIn.includes('music')) { filter += `;[${mi}:a]volume=0.55[aout]`; amap = '[aout]'; }
   const file = path.join(outDir, 'video.mp4');
   args.push('-filter_complex', filter, '-map', '[vout]', ...(amap ? ['-map', amap, '-c:a', 'aac', '-b:a', '128k'] : []),

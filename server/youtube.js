@@ -53,12 +53,13 @@ async function publish(env, post) {
   const privacy = ['public', 'unlisted', 'private'].includes(env.YT_PRIVACY) ? env.YT_PRIVACY : 'public';
   const bytes = fs.readFileSync(v.file);
   const t = await accessToken(env);
+  const synthetic = v.voice_kind === 'clone'; // YouTube asks for this when a realistic voice was made by a computer, his own included
 
   // 1. Start a resumable upload with the details; Google answers with the upload address in Location.
   const start = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
     method: 'POST', signal: AbortSignal.timeout(60000),
     headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'video/mp4', 'X-Upload-Content-Length': String(bytes.length) },
-    body: JSON.stringify({ snippet: { title, description, categoryId: String(env.YT_CATEGORY || '22') }, status: { privacyStatus: privacy, selfDeclaredMadeForKids: false } }),
+    body: JSON.stringify({ snippet: { title, description, categoryId: String(env.YT_CATEGORY || '22') }, status: { privacyStatus: privacy, selfDeclaredMadeForKids: false, ...(synthetic ? { containsSyntheticMedia: true } : {}) } }),
   });
   if (!start.ok) throw new Error(await ytError(start));
   const where = start.headers.get('location');

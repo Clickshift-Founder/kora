@@ -63,22 +63,27 @@ async function sendDraft(env, draft) {
   const head = `Draft #${draft.id} · ${SERIES[draft.series] || draft.series} · ${draft.platform}${draft.format !== 'text' ? ' · ' + draft.format : ''}`;
   const note = draft.note ? `\n\nNote: ${draft.note}` : '';
   const spec = scriptOf(draft);
-  const vo = spec ? `\n\n🎙 Voice-over script (reply to this message with a voice note reading it, and Kora puts your voice on the video):\n${require('./story').narration(spec)}` : '';
+  const kind = video?.voice_kind;
+  const vo = spec ? `${kind === 'clone' ? '\n\n🎙 This one is read by your cloned voice. To use a real recording instead:' : kind === 'none' && draft.compare ? '\n\n🎵 Captions and music only, on purpose: one video in three, to compare with your voice.' : ''}\n\n🎙 Voice-over script (reply to this message with a voice note reading it, and Kora puts your voice on the video):\n${require('./story').narration(spec)}` : '';
   const text = `${head}\n\n${draft.body}${note}${vo}\n\nReply to this message with new text to rewrite it.`.slice(0, 4096);
   const m = await tg.api('sendMessage', { chat_id: env.TELEGRAM_CHAT_ID, text, reply_markup: buttons(draft.id), link_preview_options: { is_disabled: true } });
   mut((s) => { s.map[m.message_id] = draft.id; });
 }
 
 // A planned video's script, sent as soon as the plan is approved (one message per video): reply to it with a voice note.
-async function sendScript(env, it, { recorded = false } = {}) {
+async function sendScript(env, it, { recorded = false, cloned = false } = {}) {
   const m = await client(env).api('sendMessage', { chat_id: env.TELEGRAM_CHAT_ID, link_preview_options: { is_disabled: true },
-    text: `🎬 Script · ${scriptLabel(it)}\n${SERIES[it.series] || it.series}${recorded ? ' · ✅ voice received (send another to replace it)' : ''}\n\n${require('./story').narration(it.script)}\n\n🎙 Reply to this message with a voice note reading it. No voice note? The video goes out with captions and music.`.slice(0, 4096) });
+    text: `🎬 Script · ${scriptLabel(it)}\n${SERIES[it.series] || it.series}${recorded ? ' · ✅ voice received (send another to replace it)' : ''}\n\n${require('./story').narration(it.script)}\n\n🎙 Reply to this message with a voice note reading it. ${cloned ? 'No voice note? Your cloned voice reads it (one video in three has captions and music only, to compare).' : 'No voice note? The video goes out with captions and music.'}`.slice(0, 4096) });
   mut((s) => { s.smap ||= {}; s.smap[m.message_id] = Number(it.id); trim(s.smap, 200); });
 }
 const scriptLabel = (it) => `${new Date(it.day + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })} · ${it.platform === 'youtube' ? 'YouTube' : it.platform === 'tiktok' ? 'TikTok' : it.platform} · ${String(it.script?.hook || it.topic || '').slice(0, 40)}`;
 // A voice note that was not a reply: ask which video it is for. targets: [{ key: 'i12' | 'p9', label }]
 async function askWhichVideo(env, n, targets) {
   await client(env).api('sendMessage', { chat_id: env.TELEGRAM_CHAT_ID, text: `Voice note ${n}: which video is it for?`, reply_markup: { inline_keyboard: [...targets.slice(0, 20).map((t) => [{ text: t.label.slice(0, 60), callback_data: `v:${n}:${t.key}` }]), [{ text: 'None of these', callback_data: `v:${n}:x` }]] } });
+}
+// A sample of his cloned voice: he listens, then decides.
+async function sendVoiceSample(env, file, text) {
+  await client(env).upload('sendAudio', 'audio', file, { title: 'Your cloned voice', caption: text.slice(0, 1000), reply_markup: { inline_keyboard: [[{ text: '✅ Use this voice', callback_data: 'mv:1:yes' }, { text: 'Not me, delete it', callback_data: 'mv:1:no' }]] } });
 }
 // A post far above the usual: ask what gave it the push, so Kora learns the right lesson.
 async function askHelped(env, p) {
@@ -145,6 +150,7 @@ async function send(env, text) {
 async function poll(env, decide, log, waitSecs = 25, onStart, h = {}) {
   const tg = client(env);
   const updates = await tg.api('getUpdates', { offset: readState().offset || 0, timeout: waitSecs, allowed_updates: ['message', 'callback_query'] }, (waitSecs + 10) * 1000);
+  const albums = new Set();
   for (const u of updates) {
     const st = mut((s) => { s.offset = u.update_id + 1; });
     const chat = String(u.callback_query?.message?.chat?.id ?? u.message?.chat?.id ?? '');
@@ -165,6 +171,12 @@ async function poll(env, decide, log, waitSecs = 25, onStart, h = {}) {
           const label = nraw === 'x' ? 'Not used' : (cq.message.reply_markup?.inline_keyboard || []).flat().find((b) => b.callback_data === cq.data)?.text || 'Chosen';
           await tg.api('editMessageReplyMarkup', { chat_id: env.TELEGRAM_CHAT_ID, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [[{ text: (nraw === 'x' ? '⏭ ' : '🎙 ') + label, callback_data: 'x:0' }]] } }).catch(() => {});
           await h.onVoicePick(id, String(nraw || ''));
+          continue;
+        }
+        if (a === 'mv' && h.onMyVoice) { // his cloned voice: use it or delete it
+          await tg.api('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+          await tg.api('editMessageReplyMarkup', { chat_id: env.TELEGRAM_CHAT_ID, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [[{ text: nraw === 'yes' ? '✅ Chosen' : 'Deleted', callback_data: 'x:0' }]] } }).catch(() => {});
+          await h.onMyVoice(nraw === 'yes' ? 'yes' : 'no');
           continue;
         }
         const action = a === 'a' ? 'approve' : a === 's' ? 'skip' : null;
@@ -218,14 +230,27 @@ async function poll(env, decide, log, waitSecs = 25, onStart, h = {}) {
         const f = await tg.api('getFile', { file_id: fileId });
         const r = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${f.file_path}`, { signal: AbortSignal.timeout(60000) });
         if (!r.ok) throw new Error('download failed ' + r.status);
-        const caption = String(u.message.caption || '').trim();
-        const name = await require('./photos').add(Buffer.from(await r.arrayBuffer()), caption);
+        const photos = require('./photos'); const gid = u.message.media_group_id;
+        let caption = String(u.message.caption || '').trim();
+        if (gid) {
+          // An album arrives as one message per photo and only one of them carries the caption: it describes them all.
+          const g = (readState().albums || {})[gid] || { caption: '', files: [] };
+          const late = caption && !g.caption; caption = caption || g.caption;
+          const file = await photos.add(Buffer.from(await r.arrayBuffer()), caption);
+          if (late) for (const f2 of g.files) photos.setCaption(f2, caption, false);
+          mut((s) => { s.albums ||= {}; s.albums[gid] = { caption, files: [...g.files, file] }; trim(s.albums, 20); });
+          albums.add(gid); log('info', 'photos', `New photo from Telegram (album): ${file}`);
+          continue;
+        }
+        const name = await photos.add(Buffer.from(await r.arrayBuffer()), caption);
         await send(env, caption ? `Saved to your photo library as ${name}: "${caption}". Kora can use it in image posts.`
           : `Saved to your photo library as ${name}. Kora will describe what it shows within a minute. Next time, add a caption (who, where, when) so posts can mention the event.`);
         log('info', 'photos', `New photo from Telegram: ${name}`);
       } else if (u.message?.text === '/start' || u.message?.text === '/help') {
-        await send(env, 'Kora is here.\n• New drafts arrive here with Approve and Skip. Reply to a draft with new text to rewrite it.\n• Video scripts arrive when you approve the month plan, one message each. Reply to each with a voice note. You can also send all your voice notes at once: Kora asks which video each one is for. /scripts sends them again.\n• Paste any comment (start with "linkedin:", "x:", "fb:", "ig:" or "tiktok:" to say where) and Kora sends 3 replies you can post.\n• Or send a screenshot of a comment with the caption "reply".\n• Send a photo with a caption (who, where, when) to add it to your photo library.\nEverything else is in the control room.');
+        await send(env, 'Kora is here.\n• New drafts arrive here with Approve and Skip. Reply to a draft with new text to rewrite it.\n• Video scripts arrive when you approve the month plan, one message each. Reply to each with a voice note. You can also send all your voice notes at once: Kora asks which video each one is for. /scripts sends them again.\n• Paste any comment (start with "linkedin:", "x:", "fb:", "ig:" or "tiktok:" to say where) and Kora sends 3 replies you can post.\n• Or send a screenshot of a comment with the caption "reply".\n• Send a photo with a caption (who, where, when) to add it to your photo library. Several at once is fine: one caption covers the whole album.\n• /myvoice makes Kora a copy of your voice from your voice notes, for videos you have not recorded.\nEverything else is in the control room.');
         if (onStart) await onStart(); // drafts written before this chat was opened arrive now
+      } else if (/^\/myvoice\b/.test(u.message?.text || '') && h.onMyVoice) {
+        await h.onMyVoice(u.message.text.split(/\s+/)[1]?.toLowerCase() || 'make');
       } else if (u.message?.text === '/scripts' && h.onScripts) {
         await h.onScripts();
       } else if (u.message?.text && !u.message.text.startsWith('/') && h.onComment) {
@@ -236,6 +261,10 @@ async function poll(env, decide, log, waitSecs = 25, onStart, h = {}) {
       }
     } catch (e) { log('warn', 'telegram', `Could not act on a Telegram update: ${e.message}`); }
   }
+  for (const gid of albums) {
+    const g = readState().albums[gid]; const n = g.files.length;
+    await send(env, g.caption ? `Saved ${n} photo${n > 1 ? 's' : ''} from that album with the caption: "${g.caption}".` : `Saved ${n} photo${n > 1 ? 's' : ''} from that album. Kora will describe what each shows. Next time, write a caption on the album (who, where, when): it covers every photo in it.`);
+  }
 }
 
-module.exports = { sendScript, scriptLabel, askWhichVideo, askHelped, sendDraft, sendComment, send, poll, settle, channelOf, scriptOf };
+module.exports = { sendScript, scriptLabel, askWhichVideo, askHelped, sendDraft, sendComment, send, poll, settle, channelOf, scriptOf, sendVoiceSample };

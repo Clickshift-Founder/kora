@@ -9,13 +9,13 @@ the `theemmanuelohanwe` Vercel project, and its database and settings go there.
 
 Rules that never change:
 - **Approval before every post.** Kora drafts; only posts Emmanuel approves (control room or Telegram) go out.
-- Real photos of Emmanuel only. No AI likeness or voice clone. Kora's visuals are text cards and text-slide videos.
+- Real photos of Emmanuel only. No AI likeness. The only cloned voice is his own, made from notes he recorded, used after he approved a sample (his decision, 2026-12-20). Kora's visuals are text cards and text-slide videos.
 - Every fact comes from `brand/facts.md`, an idea Emmanuel typed, or a named public source. Nothing invented.
 - Kobocent and ClickShift never in the same post; Kobocent wording rules apply; the payments partner is never named.
 - Never read or use private messages from the Facebook export.
 - Secrets live only in `server/.env` on the droplet, typed in `nano`. Never in git, never pasted into a chat.
 
-## What is built (worker 0.9.0, 2026-12-19)
+## What is built (worker 0.10.0, 2026-12-20)
 
 | Piece | State |
 | --- | --- |
@@ -48,8 +48,23 @@ Rules that never change:
 | TikTok: videos carry no name, logo, portrait or website; when direct posting is refused the video goes to your TikTok inbox and Telegram sends the caption | Built 0.9.0 |
 | Numbers: Facebook (reactions, comments, shares, views where Meta gives them) and X (views, likes, replies, reposts, bookmarks) read daily; Kobocent's live public numbers (users, payments, bills) read every 6 hours, used only in posts about building Kobocent | Built 0.8.0 |
 | Photos: a photo sent to the Telegram bot is saved; its message text is the caption; with no text, Claude writes a what-is-visible caption (marked auto) | Built 0.4.1 |
+| Your cloned voice (`server/voice.js`): **/myvoice** on Telegram makes it from your saved voice notes and sends a sample; used only after you tap Use this voice; a note you record always wins; /myvoice on, off, delete | Built 0.10.0 |
+| Sound: your voice is levelled, the music sits well under it, dips while you speak and comes back after | Built 0.10.0 |
+| Voice against no voice: with the cloned voice on, one video in three per platform goes out with captions and music only; **Results → Videos: voice or no voice** compares them once each kind has 5 videos with numbers on a platform | Built 0.10.0 |
+| AI-voice labels on videos with the cloned voice: set on YouTube and on direct TikTok posts; for the TikTok inbox, Telegram reminds you to turn on "AI-generated content" | Built 0.10.0 |
+| Telegram albums: one caption covers every photo in the album | Built 0.10.0 |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
 | Instagram publishing | Not built (post by hand, then "I posted it by hand"). Needs an Instagram professional account linked to the Page |
+
+## Your cloned voice
+
+1. On elevenlabs.io create an account on a paid plan that lists instant voice cloning and commercial use. Make an API key limited to
+   voices and text to speech, with a monthly credit limit.
+2. On the droplet: `cd ~/kora/server && nano .env`, add `ELEVENLABS_API_KEY=...`, save (Ctrl+O, Enter, Ctrl+X). Never paste the key in a chat.
+3. Send **/myvoice** to the Kora bot. Your notes go to ElevenLabs only at that moment. It needs at least 45 seconds of you speaking;
+   2 to 3 minutes is better. Listen to the sample, then choose.
+
+Optional: `ELEVENLABS_MODEL=eleven_v4` tries another model (the default is `eleven_multilingual_v2`).
 
 ## First setup on the droplet
 
