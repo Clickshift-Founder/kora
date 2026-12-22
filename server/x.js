@@ -1,6 +1,10 @@
-// X (Twitter) publishing for Kora: text, up to 4 images, or a video, as Emmanuel (API v2, OAuth 1.0a user context).
-// Needs X_API_KEY, X_API_SECRET (the app's consumer keys) and X_ACCESS_TOKEN, X_ACCESS_SECRET (Emmanuel's, generated with
-// Read and write permission). See docs/CONNECT.md. Posts over 280 characters need X Premium: set X_LONG_POSTS=true if he has it.
+// X (Twitter) publishing for Kora: text, up to 4 images, or a video, as Emmanuel (API v2).
+// Two ways to sign, OAuth 2.0 first:
+//   OAuth 2.0 (since 2026-12-22, when X stopped making new OAuth 1.0a tokens for this app): X_CLIENT_ID, X_CLIENT_SECRET and
+//     X_REFRESH_TOKEN (from node x-token.js). Access tokens last 2 hours; X hands out a NEW refresh token on every renewal and
+//     the old one stops working, so the new one is written straight back to .env (and kept in memory).
+//   OAuth 1.0a: X_API_KEY, X_API_SECRET and X_ACCESS_TOKEN, X_ACCESS_SECRET.
+// See docs/CONNECT.md. Posts over 280 characters need X Premium: set X_LONG_POSTS=true if he has it.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -21,8 +25,43 @@ function authHeader(env, method, url) {
   return 'OAuth ' + Object.entries(oauth).map(([k, v]) => `${enc(k)}="${enc(v)}"`).join(', ');
 }
 
+const ENV_FILE = path.join(__dirname, '.env');
+const oauth2 = (env) => !!(env.X_CLIENT_ID && env.X_CLIENT_SECRET && (env.X_REFRESH_TOKEN || latest.refresh));
+const latest = { refresh: null, token: null, exp: 0, renewing: null };
+
+function saveRefresh(value) {
+  latest.refresh = value;
+  try {
+    const lines = fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/).filter((l) => l.trim() && !l.startsWith('X_REFRESH_TOKEN=')) : [];
+    const tmp = ENV_FILE + '.tmp';
+    fs.writeFileSync(tmp, [...lines, `X_REFRESH_TOKEN=${value}`].join('\n') + '\n', { mode: 0o600 });
+    fs.renameSync(tmp, ENV_FILE);
+  } catch (e) { console.error('[x] could not save the renewed X sign-in to .env:', e.message); }
+}
+
+// A 2-hour access token, renewed 5 minutes early. One renewal at a time (a refresh token works once).
+async function accessToken(env) {
+  if (latest.token && Date.now() < latest.exp - 300000) return latest.token;
+  if (latest.renewing) return latest.renewing;
+  latest.renewing = (async () => {
+    const refresh = latest.refresh || env.X_REFRESH_TOKEN;
+    const r = await fetch(`${API}/oauth2/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(env.X_CLIENT_ID)}:${encodeURIComponent(env.X_CLIENT_SECRET)}`).toString('base64') },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: env.X_CLIENT_ID }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!j.access_token) throw new Error(`X sign-in ended (${String(j.error_description || j.error || r.status).slice(0, 160)}). On the droplet: cd ~/kora/server && node x-token.js`);
+    if (j.refresh_token) saveRefresh(j.refresh_token);
+    latest.token = j.access_token; latest.exp = Date.now() + Number(j.expires_in || 7200) * 1000;
+    return latest.token;
+  })().finally(() => { latest.renewing = null; });
+  return latest.renewing;
+}
+
 async function call(env, method, url, { json, form } = {}) {
-  const headers = { Authorization: authHeader(env, method, url) };
+  const headers = { Authorization: oauth2(env) ? `Bearer ${await accessToken(env)}` : authHeader(env, method, url) };
   if (json) headers['Content-Type'] = 'application/json';
   const r = await fetch(url, { method, headers, body: json ? JSON.stringify(json) : form, signal: AbortSignal.timeout(300000) });
   const t = await r.text().catch(() => '');
@@ -32,9 +71,9 @@ async function call(env, method, url, { json, form } = {}) {
 }
 
 function account(env) {
-  const ok = !!(env.X_API_KEY && env.X_API_SECRET && env.X_ACCESS_TOKEN && env.X_ACCESS_SECRET);
+  const ok = oauth2(env) || !!(env.X_API_KEY && env.X_API_SECRET && env.X_ACCESS_TOKEN && env.X_ACCESS_SECRET);
   return { platform: 'x', connected: ok, handle: null, token_expires_at: null, can_publish: ok, can_read_metrics: false,
-    last_error: ok ? null : 'X keys missing: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET in .env (docs/CONNECT.md, X)' };
+    last_error: ok ? null : 'X not signed in: put X_CLIENT_ID and X_CLIENT_SECRET in .env, then run node x-token.js (docs/CONNECT.md, X)' };
 }
 
 async function whoami(env) {

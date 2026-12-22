@@ -38,15 +38,23 @@ in step 2 tick them too, then redo steps 3–6 for a new Page token. Kora checks
 the last 14 days; each arrives in Telegram and in the control room (**Replies**) with three replies; nothing is posted until you
 tap one. Without these two permissions, posting still works and the logs say comments can't be read.
 
-## X (built in worker 0.5.0: text, up to 4 images, or a video)
+## X (built in worker 0.5.0: text, up to 4 images, or a video; OAuth 2.0 sign-in since 0.10.1)
 
-1. developer.x.com → Projects & Apps → your app → **User authentication settings** → App permissions **Read and write**.
-2. **Keys and tokens** → regenerate **Access Token and Secret** (after step 1, or posting is refused).
-3. `.env`: `X_API_KEY`, `X_API_SECRET` (API Key and Secret), `X_ACCESS_TOKEN`, `X_ACCESS_SECRET`.
-   To see which are there without showing values: `grep -o '^X_[A-Z_]*' ~/kora/server/.env`
-4. Posts over 280 characters are refused before anything is sent (shorten them in the control room). With X Premium, add
-   `X_LONG_POSTS=true`. The free API tier allows about 500 posts a month, far more than Kora drafts.
-5. Control room → Accounts → **Check accounts**: it should say "X: @yourhandle".
+On 2026-12-22 X stopped making new OAuth 1.0a access tokens for this app ("OAuth 1.0a is not available for apps created on or
+after December 1, 2026"; revoking the old token left no Generate button). Kora now signs with OAuth 2.0:
+1. console.x.com → Apps → your app → **User authentication settings** → Edit: App permissions **Read and write**; Type of App
+   **Web App, Automated App or Bot**; Callback URI / Redirect URL `http://127.0.0.1:8768`; Website URL your site → Save.
+2. **Keys and tokens** → OAuth 2.0 **Client ID** and **Client Secret** (Rotate if you never saved the secret).
+3. `.env` (nano): `X_CLIENT_ID=…`, `X_CLIENT_SECRET=…`. The Bearer Token, the OAuth 2.0 "Access Token / Refresh Token" popup and the
+   Consumer Key are not needed (the popup's tokens lack image/video upload permission).
+4. On the droplet: `cd ~/kora/server && node x-token.js`. Open the link on your laptop (signed in to X as you) → **Authorize app**.
+   The browser lands on a `127.0.0.1` page that won't load: copy the whole address and paste it within 30 seconds. It saves
+   `X_REFRESH_TOKEN` and says "Posting: YES · images and videos: YES".
+5. `pm2 restart kora --update-env` → control room → Accounts → **Check accounts**: "X: @yourhandle".
+Kora renews the 2-hour access token itself; X gives a new refresh token each time and Kora writes it back to `.env`. Don't copy an
+old `.env` over the droplet's, or the saved one stops working (then run x-token.js again).
+Posts over 280 characters are refused before anything is sent (shorten them in the control room). With X Premium, add
+`X_LONG_POSTS=true`. To see which X lines are there without showing values: `grep -o '^X_[A-Z_]*' ~/kora/server/.env`
 
 ## YouTube (Shorts) (built in worker 0.6.0: slide videos as Shorts)
 
