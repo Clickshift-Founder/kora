@@ -78,5 +78,7 @@ const SCOPES = 'tweet.read tweet.write users.read media.write offline.access';
   const sc = String(tok.scope || '');
   console.log(`\nSaved in ${ENV}.`);
   console.log('Posting: ' + (sc.includes('tweet.write') ? 'YES' : 'NO') + ' · images and videos: ' + (sc.includes('media.write') ? 'YES' : 'NO'));
+  console.log('X granted: ' + (sc || '(X sent no list)'));
+  if (!sc.includes('media.write')) console.log('Images and videos need "media.write". On x.com: Settings → Security and account access → Apps and sessions → Connected apps → remove this app, then run this script again so X asks afresh.');
   console.log('Next: pm2 restart kora --update-env, then Accounts → Check accounts in the control room.');
 })();
