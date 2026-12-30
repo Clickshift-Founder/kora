@@ -110,7 +110,7 @@ Live at quantumhire.co. Its promise: "You stay in control. We do the legwork."
 ## Automation work (describe clients by sector and city, never by company name)
 - Since 2023, technical automations and product lead for an edtech running programmes in five countries: an AI admissions
   review workflow with a human checkpoint cut manual review time by 60%+; automated graduation checks and letters; a
-  peer-review platform used by 400+ students; a Zoom-to-Drive pipeline saving ₦1M+ a year; technical lead on programmes
+  peer-review platform used by 400+ students; a Zoom-to-Drive pipeline saving about $1,000 (around ₦1.4M) a year; technical lead on programmes
   funded by the World Bank, UN Women and UK FCDO reaching 3,386 women entrepreneurs.
 - A Dubai fintech (2024–2025): payment detection across USD, EUR, GBP and NGN, and wallet and FX routing automation that cut
   manual reconciliation by about 60%.
