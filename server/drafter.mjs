@@ -117,6 +117,16 @@ How to work:
   story from the last 7 days that matters most to his audience, check it in a second source, and explain what it means for
   ordinary people and builders, from his experience. Put the source names and dates in the note. Never guess a rate or figure.
 - LinkedIn posts: usually 80 to 220 words. X posts: at most 270 characters. Facebook: warm and community-minded.
+- An X slot marked THREAD (founder, 2026-12-30): write a thread of 4 to 7 posts in "body", one after another, separated by a line
+  that holds only ---. Each post at most 270 characters including its "1/5" style counter at the end. Post 1 is the hook that makes
+  people open the thread (a surprising true claim or a question) and says what they will get; each post after it is one point that
+  stands alone; the last post gives the takeaway and at most 2 hashtags (hashtags only there). With an image format, the image goes
+  with post 1, so post 1 and the card must work together. Threads teach: a breakdown, a how-to, lessons from a build, what a news
+  story means. Never pad a thread to reach a number.
+- A LinkedIn slot marked DAILY: LinkedIn gets one post every day, and this is it. Pick what his LinkedIn has not had lately, from
+  these (founder, 2026-12-30): his career story and lessons (from the facts), his different expressions (speaker, convener, writer,
+  engineer), building Kobocent, QuantumHire and the future of work, ClickShift's builds for clients (never in the same post as
+  Kobocent), his Letter to Nations, and commentary on news and policy in his sectors. Say in the note which of these you chose.
 - Do not repeat a topic, opening or closing line from the recent posts you are shown. Learn from their numbers when there are any.
 - For ClickThinking with Bitya, write the child's imaginative question yourself (see 6a of the voice guide). Never claim Bitya
   literally said it.
@@ -197,9 +207,12 @@ export function planSlots(settings, recent, count) {
     const platform = [...fits].sort((a, b) => load(a) - load(b))[0] || enabledPlatforms[0] || 'linkedin';
     const options = SERIES_FORMATS[w.series] || ['text'];
     const visualOptions = options.filter((x) => x !== 'text');
-    const wantVisual = visualOptions.length && platform !== 'x' && (total === 0 ? slots.length % 4 !== 3 : visuals / total < 0.75);
+    const xWeek = week.filter((p) => p.platform === 'x');
+    const xImages = xWeek.filter((p) => p.format === 'image').length;
+    const wantVisual = platform === 'x' ? visualOptions.includes('image') && xImages < Math.ceil((xWeek.length + 1) / 3)
+      : visualOptions.length && (total === 0 ? slots.length % 4 !== 3 : visuals / total < 0.75);
     const pickVisual = () => visualOptions[(total + slots.length) % visualOptions.length];
-    let formats = wantVisual ? [pickVisual()] : ['text'];
+    let formats = wantVisual ? [platform === 'x' ? 'image' : pickVisual()] : ['text'];
     let to = platform;
     if (formats[0] === 'video' && enabledPlatforms.includes('youtube') && ytWeek < ytTarget) { to = 'youtube'; ytWeek++; }
     else if (formats[0] === 'video' && enabledPlatforms.includes('tiktok') && ttWeek < ttTarget) { to = 'tiktok'; ttWeek++; }
@@ -225,7 +238,12 @@ export async function writeDrafts({ apiKey, settings, recent, ideas, slots, extr
     return `- #${p.id} ${p.series} on ${p.platform} (${p.status}${nums}${helped}): ${String(p.body || '').replace(/\s+/g, ' ').slice(0, 220)}`;
   }).join('\n') || '(none yet)';
   const ideaLines = (ideas || []).map((i) => `- idea ${i.id}${i.series ? ` [${i.series}]` : ''}: ${String(i.text).replace(/\s+/g, ' ').slice(0, 1600)}`).join('\n') || '(none)';
-  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.trending ? ' — TRENDING: about this week\'s news' : ''}${s.day ? ` — DAY: ${s.day.name} on ${s.day.date}. Angle: ${s.day.angle} Mark the day in his voice as a thought leader; the image card names the day. Nothing that is not in the facts. It is already scheduled for that day.` : ''}${s.topic ? ` — TOPIC (this month's plan): ${s.topic}${s.why ? ` (why: ${s.why})` : ''}` : ''}${s.script ? ` — THE VIDEO SCRIPT IS ALREADY WRITTEN (he may have recorded it): copy it into "video" unchanged and write only the caption, title and note. Script: ${JSON.stringify({ hook: s.script.hook, hook_caption: s.script.hook_caption, scenes: (s.script.scenes || []).map((x) => x.caption || x.on_screen), cta: s.script.cta })}` : ''}`).join('\n');
+  // X threads (founder, 2026-12-30: "once in a while Kora should create threads and also images"): one X slot becomes a thread
+  // when X has had none in the last 4 days.
+  const isThread = (p) => p.platform === 'x' && /\n\s*---\s*\n/.test(String(p.body || ''));
+  const threadLately = (recent || []).some((p) => isThread(p) && p.status !== 'skipped' && Number(p.created_at) > Date.now() - 4 * 86400e3);
+  if (!threadLately) { const x = slots.find((s) => s.platform === 'x' && !s.formats.includes('video')); if (x) x.thread = true; }
+  const slotLines = slots.map((s) => `- slot ${s.slot}: series "${s.series}", platform "${s.platform}", format ${s.formats.length === 1 ? '"' + s.formats[0] + '" (required)' : 'one of ' + s.formats.join(' / ')}${s.thread ? ' — THREAD: 4 to 7 posts separated by --- lines' : ''}${s.linkedin_daily ? ' — DAILY: today\'s LinkedIn post, see the DAILY rule' : ''}${s.trending ? ' — TRENDING: about this week\'s news' : ''}${s.day ? ` — DAY: ${s.day.name} on ${s.day.date}. Angle: ${s.day.angle} Mark the day in his voice as a thought leader; the image card names the day. Nothing that is not in the facts. It is already scheduled for that day.` : ''}${s.topic ? ` — TOPIC (this month's plan): ${s.topic}${s.why ? ` (why: ${s.why})` : ''}` : ''}${s.script ? ` — THE VIDEO SCRIPT IS ALREADY WRITTEN (he may have recorded it): copy it into "video" unchanged and write only the caption, title and note. Script: ${JSON.stringify({ hook: s.script.hook, hook_caption: s.script.hook_caption, scenes: (s.script.scenes || []).map((x) => x.caption || x.on_screen), cta: s.script.cta })}` : ''}`).join('\n');
   const photoLines = (photos || []).map((p) => `- ${p.file}: ${p.caption}${p.auto ? ' (auto)' : ''}`).join('\n');
 
   const user = `Today is ${weekday()}, ${lagosDate()} (Abuja).

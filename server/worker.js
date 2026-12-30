@@ -34,7 +34,7 @@ const tiktok = require('./tiktok');
 const days = require('./days');
 const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube }, tiktok: { name: 'TikTok', mod: tiktok } };
 const telegram = require('./telegram');
-const VERSION = '0.10.1';
+const VERSION = '0.11.0';
 const KOBOCENT_NUMBERS = 'https://api.kobocent.com/api/stats/summary'; // public, read-only
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
@@ -93,7 +93,29 @@ function quiet(settings) {
 }
 
 // ── drafting
-async function draft(sync, { count, extra, reason, platform, format }) {
+// LinkedIn every day (founder, 2026-12-30: "Kora shouldn't miss creating a post for me to approve for LinkedIn"). When the day's
+// slots have no LinkedIn post and none is already waiting or scheduled for tomorrow, one is added: the LinkedIn series used least
+// lately, every other day as commentary on this week's news in his sectors.
+const LINKEDIN_SERIES = ['build_notes', 'work', 'nations', 'from2045', 'other', 'money_truths', 'bitya'];
+function linkedinSlot(sync, slots) {
+  const settings = sync.settings;
+  if (!settings.platforms?.linkedin?.enabled || slots.some((x) => x.platform === 'linkedin')) return null;
+  const tomorrow = addDays(today(), 1);
+  const covered = (sync.recent || []).some((p) => p.platform === 'linkedin' && ['draft', 'approved', 'posting'].includes(p.status)
+    && (!p.scheduled_for || lagosDay(Number(p.scheduled_for)) >= tomorrow));
+  if (covered) return null;
+  const li = (sync.recent || []).filter((p) => p.platform === 'linkedin' && p.status !== 'skipped');
+  const lastUse = (k) => { const i = li.findIndex((p) => p.series === k); return i === -1 ? 1e9 : i; };
+  const ok = LINKEDIN_SERIES.filter((k) => settings.series?.[k]?.enabled !== false);
+  const series = [...(ok.length ? ok : ['other'])].sort((a, b) => lastUse(b) - lastUse(a))[0];
+  const trending = Number(today().slice(8)) % 2 === 0; // every other day: commentary on this week's news
+  const visual = li.slice(0, 3).filter((p) => p.format && p.format !== 'text').length < 2;
+  return { slot: slots.length + 1, series, platform: 'linkedin', formats: visual ? ['image', 'carousel'] : ['text'], trending, linkedin_daily: true,
+    scheduled_for: at(tomorrow, firstTime(settings, 'linkedin')) };
+}
+const lagosDay = (ms) => new Date(ms + 3600e3).toISOString().slice(0, 10);
+
+async function draft(sync, { count, extra, reason, platform, format, linkedinOnly = false }) {
   if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not in .env');
   const drafter = await import('./drafter.mjs');
   const settings = sync.settings;
@@ -120,7 +142,12 @@ async function draft(sync, { count, extra, reason, platform, format }) {
     if (day) { const platform = day.kind === 'industry' ? (on('linkedin') ? 'linkedin' : 'facebook') : (on('facebook') ? 'facebook' : 'linkedin');
       slots.push({ slot: slots.length + 1, series: day.kind === 'faith' ? 'sunday' : 'other', formats: ['image'], day, platform, scheduled_for: at(day.date, firstTime(settings, platform)) }); }
   }
-  if (!slots.length) { log('info', 'drafts', 'No drafts needed: every series is on target this week'); return 0; }
+  if (!platform) {
+    if (linkedinOnly) slots = [];
+    const li = linkedinSlot(sync, slots);
+    if (li) { li.slot = slots.length + 1; slots.push(li); }
+  }
+  if (!slots.length) { log('info', 'drafts', 'No drafts needed: every series is on target this week, and LinkedIn already has a post waiting'); return 0; }
   log('info', 'drafts', `Writing ${slots.length} draft(s) (${reason})`, { slots: slots.map((s) => s.series) });
   const t0 = Date.now();
   const out = await drafter.writeDrafts({ apiKey: env.ANTHROPIC_API_KEY, settings, recent: sync.recent, ideas: sync.ideas, slots, extra, photos: photos.list(), lessons: sync.lessons || [], numbers: await kobocentNumbers() });
@@ -576,7 +603,8 @@ async function cycle() {
   const due = hhmm() >= (env.DRAFT_TIME || '07:00') && st.lastDraftDay !== today();
   if (due && !s.paused && s.drafts_per_day > 0 && env.ANTHROPIC_API_KEY) {
     st.lastDraftDay = today(); writeJson(STATE, st); // set first: a failure is not retried every minute
-    if (sync.waitingDrafts >= s.drafts_per_day * 3) log('info', 'drafts', `Skipped today's drafts: ${sync.waitingDrafts} are still waiting for you`);
+    if (sync.waitingDrafts >= s.drafts_per_day * 3) { log('info', 'drafts', `Skipped today's drafts: ${sync.waitingDrafts} are still waiting for you (LinkedIn still gets its daily one)`);
+      await draft(sync, { count: 0, reason: 'linkedin daily', linkedinOnly: true }).catch((e) => log('error', 'drafts', `LinkedIn draft failed: ${e.message}`)); }
     else await draft(sync, { count: s.drafts_per_day, reason: 'daily' }).catch((e) => log('error', 'drafts', `Drafting failed: ${e.message}`));
   }
   await sendUnsent(s);
@@ -608,10 +636,21 @@ async function cycle() {
 
 let running = false;
 let lastSync = null;
+// The control room's database (Neon) sleeps after 5 quiet minutes. Asked every minute it never slept and used the whole month's
+// free compute (2026-12-30). So the worker checks in every SYNC_MINUTES (default 20), and earlier when an approved post is due or
+// something just happened (a Telegram approval, commands, posts going out). Telegram taps are still read at once.
+let nextRun = 0;
+const wakeSoon = () => { nextRun = 0; };
 async function tick() {
-  if (running) return; running = true;
+  if (running || Date.now() < nextRun) return; running = true;
   try { await cycle(); } catch (e) { console.error(new Date().toISOString(), 'cycle failed:', e.message); }
-  finally { running = false; }
+  finally {
+    running = false;
+    const every = Math.max(1, Number(readEnv().SYNC_MINUTES) || 20) * 60e3;
+    const busy = lastSync && ((lastSync.commands || []).length || (lastSync.due || []).length);
+    const due = Number(lastSync?.nextDue) || 0;
+    nextRun = busy ? Date.now() + 60e3 : Math.min(Date.now() + every, due > Date.now() ? due + 5e3 : Infinity);
+  }
 }
 // Telegram taps and replies are read continuously (long poll), separately from the minute cycle.
 async function telegramLoop() {
@@ -619,7 +658,7 @@ async function telegramLoop() {
     env = readEnv();
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !env.KORA_WORKER_TOKEN) { await new Promise((r) => setTimeout(r, 60e3)); continue; }
     try {
-      await telegram.poll(env, (action, id, body) => call('worker/decision', { action, id, body }), log, 25, () => sendWaiting().catch((e) => log('warn', 'telegram', e.message)), {
+      await telegram.poll(env, (action, id, body) => call('worker/decision', { action, id, body }).then((r) => { if (action === 'approve') wakeSoon(); return r; }), log, 25, () => sendWaiting().catch((e) => log('warn', 'telegram', e.message)), {
         commentDecision: (id, action, n, text) => call('worker/comment-decision', { id, action: action === 'pick' ? 'pick' : action, n, text }),
         onComment: (c) => telegramComment(c).catch((e) => telegram.send(env, 'Kora could not answer that comment: ' + e.message).catch(() => {})),
         onLooseVoice: (item, file) => looseVoice(item, file).catch((e) => telegram.send(env, `Could not use that voice note: ${e.message}`).catch(() => {})),

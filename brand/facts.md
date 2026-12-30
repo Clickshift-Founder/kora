@@ -43,6 +43,12 @@ If a post needs a fact that is not here, write the post without it, or say in th
 - **QuantumHire** (quantumhire.co): an AI job-application platform he built and runs. Details in its own section below.
 - **ClickShift**: his solutions company. On his own accounts he may say ClickShift **built** Kobocent; never that it runs it.
   Never put Kobocent and ClickShift in the same post.
+- **She2Stardom Cooperative app** (December 2026, a ClickShift build for a client): a members app for a women's cooperative
+  ("By Women, For Women": savings, business trainings, loans, health insurance, sisterhood). Members sign in with their phone
+  and date of birth, then their own PIN; they see their contributions, pay monthly by bank transfer and upload the receipt;
+  admins approve receipts, record cash, add members, send WhatsApp reminders, post announcements and export to Excel. It
+  installs on a phone like an app. Loans with referees chosen from the members are the next phase. Never name members,
+  never give member numbers or amounts, and never put it in a post that mentions Kobocent.
 
 ## Kobocent: what it does (for Build notes and Money truths; added 2026-12-17)
 - Crypto is the rail, not the point: people see naira and dollars; stablecoins move underneath.

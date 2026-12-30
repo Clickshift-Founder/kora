@@ -53,6 +53,7 @@ Rules that never change:
 | Voice against no voice: with the cloned voice on, one video in three per platform goes out with captions and music only; **Results → Videos: voice or no voice** compares them once each kind has 5 videos with numbers on a platform | Built 0.10.0 |
 | AI-voice labels on videos with the cloned voice: set on YouTube and on direct TikTok posts; for the TikTok inbox, Telegram reminds you to turn on "AI-generated content" | Built 0.10.0 |
 | Telegram albums: one caption covers every photo in the album | Built 0.10.0 |
+| Kora 0.11.0 (2026-12-30): X threads (one X slot becomes a 4 to 7 post thread when X has had none for 4 days; post 1 carries the image; `---` lines split the posts), X images about one post in three, LinkedIn every day (a DAILY slot when nothing is waiting or scheduled for tomorrow, even when other drafts are piling up), worker checks in every 20 minutes (SYNC_MINUTES) and wakes for a due post or a Telegram approval, so the Neon database can sleep | Built 0.11.0 |
 | LinkedIn numbers | Not possible through the API for personal posts: typed in the control room |
 | Instagram publishing | Not built (post by hand, then "I posted it by hand"). Needs an Instagram professional account linked to the Page |
 

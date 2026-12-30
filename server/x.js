@@ -114,10 +114,16 @@ async function uploadVideo(env, file) {
   return id;
 }
 
+// A thread (2026-12-30): the body holds several posts separated by a line with only ---. Post 1 carries the media; each next post
+// replies to the one before. Returns the first post's link.
+const threadParts = (body) => String(body || '').split(/\n\s*---\s*\n/).map((t) => t.trim()).filter(Boolean);
+
 // post: { body, format, media: [{ file, kind, alt }] }. Returns { external_id, external_url }.
 async function publish(env, post) {
-  const text = String(post.body || '').trim();
-  if ([...text].length > 280 && env.X_LONG_POSTS !== 'true') throw new Error(`This post is ${[...text].length} characters; X allows 280 without Premium. Shorten it in the control room, or set X_LONG_POSTS=true if the account has Premium`);
+  const parts = threadParts(post.body);
+  const text = parts[0] || '';
+  const tooLong = parts.findIndex((t) => [...t].length > 280);
+  if (tooLong !== -1 && env.X_LONG_POSTS !== 'true') throw new Error(`${parts.length > 1 ? `Post ${tooLong + 1} of this thread` : 'This post'} is ${[...parts[tooLong]].length} characters; X allows 280 without Premium. Shorten it in the control room, or set X_LONG_POSTS=true if the account has Premium`);
   const files = (post.media || []).filter((m) => m.file && fs.existsSync(m.file));
   if (post.format !== 'text' && !files.length) throw new Error('The media files for this post are not on the droplet any more; post it by hand');
   let media_ids = [];
@@ -130,10 +136,24 @@ async function publish(env, post) {
   }
   const j = await call(env, 'POST', `${API}/tweets`, { json: { text, ...(media_ids.length ? { media: { media_ids } } : {}) } });
   const id = j.data?.id;
-  return { external_id: id || null, external_url: id ? `https://x.com/i/web/status/${id}` : null };
+  const out = { external_id: id || null, external_url: id ? `https://x.com/i/web/status/${id}` : null };
+  // the rest of the thread. Post 1 is already live, so a failure here is reported in the note, never as "not posted"
+  // (marking it failed could lead to the whole thread being posted twice).
+  let prev = id;
+  for (let i = 1; i < parts.length && prev; i++) {
+    try {
+      const r = await call(env, 'POST', `${API}/tweets`, { json: { text: parts[i], reply: { in_reply_to_tweet_id: prev } } });
+      prev = r.data?.id;
+    } catch (e) {
+      out.note = `Thread stopped after post ${i} of ${parts.length}: ${e.message}. Add the rest by hand as replies.`;
+      break;
+    }
+  }
+  if (parts.length > 1 && !out.note) out.note = `Thread of ${parts.length} posts.`;
+  return out;
 }
 
-module.exports = { account, whoami, publish, _authHeader: authHeader };
+module.exports = { account, whoami, publish, threadParts, _authHeader: authHeader };
 
 // Numbers for Kora's posts on X (public_metrics: views, likes, replies, reposts, bookmarks). Reading costs API credits on X's
 // pay-per-use plan, so the worker asks once a day for posts from the last 30 days only.
