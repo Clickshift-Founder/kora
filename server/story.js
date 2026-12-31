@@ -19,12 +19,12 @@ const { LOOKS, lookFor } = require('./render');
 const music = require('./music');
 const nature = require('./nature');
 const footage = require('./footage');
+const { brand, logoDataUrl } = require('./brand'); // Kora or Koko (2026-12-31)
 
 const W = 1080, H = 1920, FPS = 30, FADE = 0.4;
 const SERIF = "'Libre Baskerville', Georgia, 'DejaVu Serif', serif";
 const SANS = "'DM Sans', 'DejaVu Sans', Arial, sans-serif";
-let PORTRAIT = '';
-try { PORTRAIT = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'eo-portrait-240.png')).toString('base64'); } catch { /* the EO ring instead */ }
+const PORTRAIT = logoDataUrl(); // his portrait for Kora, the Kobocent mark for Koko
 
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
 function wrap(text, size, maxW, em) {
@@ -43,7 +43,7 @@ function header(L, onPhoto) {
   const fg = onPhoto ? '#FFFFFF' : L.fg;
   return `${PORTRAIT ? `<clipPath id="pc"><circle cx="118" cy="190" r="42"/></clipPath><image href="${PORTRAIT}" x="76" y="148" width="84" height="84" clip-path="url(#pc)"/>`
     : `<circle cx="118" cy="190" r="34" fill="none" stroke="${L.line}" stroke-width="3"/>`}
-  <text x="180" y="200" font-family="${SANS}" font-size="32" font-weight="700" fill="${fg}">Emmanuel Ohanwe</text>`;
+  <text x="180" y="200" font-family="${SANS}" font-size="32" font-weight="700" fill="${fg}">${esc(brand.label)}</text>`;
 }
 function bars(L, index, total, onPhoto) {
   const x0 = 60, gap = 10, w = (W - 2 * x0 - gap * (total - 1)) / total;
@@ -76,7 +76,7 @@ function sceneSvg(scene, { index, total, look, hook, bgPhoto, over = false, clea
   <text font-family="${SERIF}" font-size="${head.size}" fill="${fg}">${tspans(head.lines, W / 2, headTop, head.size * 1.16)}</text>
   ${cap.length ? `<rect x="80" y="${1500 - capH}" width="${W - 160}" height="${capH}" rx="28" fill="#1C1815" opacity=".86"/>
   <text font-family="${SANS}" font-size="44" font-weight="500" fill="#FFFFFF">${tspans(cap, W / 2, 1500 - capH + 28 + 44, 44 * 1.36)}</text>` : ''}
-  ${clean ? '' : `<text x="${W / 2}" y="1780" text-anchor="middle" font-family="${SANS}" font-size="28" fill="${fg}" opacity=".7">theemmanuelohanwe.com</text>`}
+  ${clean ? '' : `<text x="${W / 2}" y="1780" text-anchor="middle" font-family="${SANS}" font-size="28" fill="${fg}" opacity=".7">${brand.site}</text>`}
 </svg>`;
 }
 function endSvg(cta, { look, total, clean = false }) {
@@ -87,11 +87,11 @@ function endSvg(cta, { look, total, clean = false }) {
   <rect width="100%" height="100%" fill="url(#g)"/>${bars(L, total - 1, total, false)}
   <circle cx="${W / 2}" cy="760" r="196" fill="none" stroke="${L.accent}" stroke-width="6" opacity=".8"/>
   ${PORTRAIT ? `<clipPath id="pe"><circle cx="${W / 2}" cy="760" r="180"/></clipPath><image href="${PORTRAIT}" x="${W / 2 - 180}" y="580" width="360" height="360" clip-path="url(#pe)"/>` : ''}
-  <text x="${W / 2}" y="1080" text-anchor="middle" font-family="${SERIF}" font-size="72" fill="${L.fg}">Emmanuel Ohanwe</text>
+  <text x="${W / 2}" y="1080" text-anchor="middle" font-family="${SERIF}" font-size="72" fill="${L.fg}">${esc(brand.label)}</text>
   <text font-family="${SANS}" font-size="50" fill="${L.sub}">${tspans(lines, W / 2, 1200, 50 * 1.35)}</text>
   <rect x="${W / 2 - 250}" y="1440" width="500" height="96" rx="48" fill="${L.accent}"/>
   <text x="${W / 2}" y="1502" text-anchor="middle" font-family="${SANS}" font-size="38" font-weight="700" fill="#FFFFFF">Follow for more</text>
-  <text x="${W / 2}" y="1780" text-anchor="middle" font-family="${SANS}" font-size="30" fill="${L.sub}">theemmanuelohanwe.com</text>
+  <text x="${W / 2}" y="1780" text-anchor="middle" font-family="${SANS}" font-size="30" fill="${L.sub}">${brand.site}</text>
 </svg>`;
 }
 

@@ -6,15 +6,16 @@ const path = require('path');
 const { execFile } = require('child_process');
 const sharp = require('sharp');
 const nature = require('./nature');
+const { brand, logoDataUrl } = require('./brand'); // Kora or Koko (2026-12-31)
 
 const W = 1080, H = 1350;
-const C = { camel: '#B08968', terra: '#C97B5C', espresso: '#3A2E28', cream: '#F5EFE6', deep: '#2A211C', muted: '#D9C9B8' };
+const C = brand.colors;
 const SERIF = "'Libre Baskerville', Georgia, 'DejaVu Serif', serif";
 const SANS = "'DM Sans', 'DejaVu Sans', Arial, sans-serif";
 
 // His portrait logo (2026-12-15, Emmanuel: "my logo that has my face somewhere in the designs in a small size").
-let PORTRAIT = '';
-try { PORTRAIT = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'eo-portrait-240.png')).toString('base64'); } catch { /* fall back to the EO ring */ }
+// Koko: the Kobocent mark instead (never his face on Kobocent cards).
+const PORTRAIT = logoDataUrl(); // empty → the ring with brand.ring
 
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
 // Greedy word wrap by an average glyph width (em fraction); good enough for these two fonts.
@@ -46,6 +47,7 @@ const LOOKS = {
   camel:    { bg: '#C9AA8C', edge: C.camel, glow: '#DCC3A8', fg: C.deep, sub: '#3A2E28', accent: '#7A3E26', line: C.cream, motif: 'arches' },
   blush:    { bg: '#F2DFD3', edge: '#E8CDBD', glow: '#FBF1EA', fg: C.espresso, sub: '#6B5245', accent: '#A85E40', line: C.terra, motif: 'blobs' },
 };
+if (brand.looks) Object.assign(LOOKS, brand.looks); // Koko: Kobocent colours under the same look names
 const LOOK_ORDER = ['cream', 'sand', 'espresso', 'camel', 'blush'];
 function lookFor(seed, series) {
   if (series === 'sunday') return 'cream';
@@ -137,14 +139,14 @@ function slideSvg(slide, { index = 0, total = 1, series = '', dark, look } = {})
   ${wild ? nature.scene(place, W, H, h0 % 9999) + '<rect width="100%" height="100%" fill="#1A1210" opacity=".46"/>' : motif(L.motif, L, index === 0 && layout === 'classic')}
   <g font-family="${SANS}">${PORTRAIT
     ? `<clipPath id="pc"><circle cx="${pad + 40}" cy="140" r="44"/></clipPath><image href="${PORTRAIT}" x="${pad - 4}" y="96" width="88" height="88" clip-path="url(#pc)"/>`
-    : `<circle cx="${pad + 40}" cy="140" r="30" fill="none" stroke="${L.line}" stroke-width="2"/><text x="${pad + 40}" y="150" text-anchor="middle" font-family="${SERIF}" font-size="26" fill="${L.accent}">EO</text>`}
-    <text x="${pad + 104}" y="150" font-size="26" font-weight="700" fill="${fg}">Emmanuel Ohanwe</text>
+    : `<circle cx="${pad + 40}" cy="140" r="30" fill="none" stroke="${L.line}" stroke-width="2"/><text x="${pad + 40}" y="150" text-anchor="middle" font-family="${SERIF}" font-size="26" fill="${L.accent}">${brand.ring}</text>`}
+    <text x="${pad + 104}" y="150" font-size="26" font-weight="700" fill="${fg}">${esc(brand.label)}</text>
     ${total > 1 ? `<text x="${W - pad}" y="150" text-anchor="end" font-size="26" fill="${sub}">${index + 1} / ${total}</text>` : ''}</g>
   ${layout !== 'classic' ? special(layout, slide, L, tspans) : `${kicker ? `<text x="${pad}" y="${headTop - 70}" font-family="${SANS}" font-size="26" font-weight="700" letter-spacing="5" fill="${L.accent}">${esc(kicker)}</text>` : ''}
   <text font-family="${SERIF}" font-size="${head.size}" fill="${fg}">${tspans(head.lines, pad, headTop + head.size * 0.85, head.size * 1.18)}</text>
   ${body.length ? `<text font-family="${SANS}" font-size="${bodySize}" fill="${sub}">${tspans(body, pad, bodyTop + bodySize, bodySize * 1.45)}</text>` : ''}`}
   <line x1="${pad}" y1="${H - 150}" x2="${W - pad}" y2="${H - 150}" stroke="${L.line}" stroke-opacity=".4" stroke-width="2"/>
-  <text x="${pad}" y="${H - 104}" font-family="${SANS}" font-size="24" fill="${sub}">theemmanuelohanwe.com</text>
+  <text x="${pad}" y="${H - 104}" font-family="${SANS}" font-size="24" fill="${sub}">${brand.site}</text>
   ${series ? `<text x="${W - pad}" y="${H - 104}" text-anchor="end" font-family="${SANS}" font-size="24" fill="${sub}">${esc(series)}</text>` : ''}
   ${dots}
 </svg>`;

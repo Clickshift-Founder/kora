@@ -16,9 +16,14 @@ const writeState = (s) => {
 const mut = (fn) => { const s = readState(); s.map ||= {}; fn(s); writeState(s); return s; };
 const trim = (o, n) => { const k = Object.keys(o); if (k.length > n) for (const x of k.slice(0, k.length - n)) delete o[x]; };
 
+// Koko (2026-12-31) runs this same code: its messages say "Koko" where the text says Kora.
+const { brand } = require('./brand');
+const named = (t) => (brand.key === 'kora' || typeof t !== 'string' ? t : t.replace(/\bKora\b/g, brand.agent));
+
 function client(env) {
   const base = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}`;
   async function api(method, body, timeoutMs = 20000) {
+    if (body && typeof body === 'object') { if (body.text) body.text = named(body.text); if (body.caption) body.caption = named(body.caption); }
     const r = await fetch(`${base}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     const j = await r.json().catch(() => ({}));
     if (!j.ok) throw new Error(`Telegram ${method}: ${j.description || r.status}`);
@@ -27,7 +32,7 @@ function client(env) {
   async function upload(method, field, file, extra) {
     const fd = new FormData();
     fd.append('chat_id', String(env.TELEGRAM_CHAT_ID));
-    for (const [k, v] of Object.entries(extra || {})) fd.append(k, typeof v === 'string' ? v : JSON.stringify(v));
+    for (const [k, v] of Object.entries(extra || {})) fd.append(k, typeof v === 'string' ? named(v) : JSON.stringify(v));
     fd.append(field, new Blob([fs.readFileSync(file)]), path.basename(file));
     const r = await fetch(`${base}/${method}`, { method: 'POST', body: fd, signal: AbortSignal.timeout(120000) });
     const j = await r.json().catch(() => ({}));

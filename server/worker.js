@@ -34,7 +34,7 @@ const tiktok = require('./tiktok');
 const days = require('./days');
 const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube }, tiktok: { name: 'TikTok', mod: tiktok } };
 const telegram = require('./telegram');
-const VERSION = '0.11.1';
+const VERSION = '0.12.0';
 const KOBOCENT_NUMBERS = 'https://api.kobocent.com/api/stats/summary'; // public, read-only
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
@@ -60,7 +60,7 @@ function saveEnv(updates) {
   fs.writeFileSync(ENV_FILE, [...keep, ...Object.entries(updates).map(([k, v]) => `${k}=${v}`)].join('\n') + '\n', { mode: 0o600 });
   env = readEnv();
 }
-const API = () => (env.KORA_API || 'https://kora.theemmanuelohanwe.com/api/kora').replace(/\/+$/, '');
+const API = () => (env.KORA_API || require('./brand').brand.api).replace(/\/+$/, ''); // Koko: koko.kobocent.com (2026-12-31)
 const pending = [];
 const log = (level, scope, message, data) => { pending.push({ at: Date.now(), level, scope, message: String(message).slice(0, 1900), data }); console.log(new Date().toISOString(), level, scope, message); };
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };

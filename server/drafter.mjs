@@ -3,31 +3,38 @@
 import Anthropic from '@anthropic-ai/sdk';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const BRAND = path.join(here, '..', 'brand');
+// Kora or Koko (2026-12-31, server/brand.js). Koko's folder brands/koko/ holds its voice, facts and persona.mjs, which
+// replaces the prompts written for Emmanuel's own voice; Kora (no persona file) keeps every prompt below unchanged.
+const { brand: AGENT } = createRequire(import.meta.url)('./brand.js');
+const BRAND = AGENT.dir;
+const PERSONA = fs.existsSync(path.join(BRAND, 'persona.mjs')) ? await import(pathToFileURL(path.join(BRAND, 'persona.mjs')).href) : null;
 export const MODEL = 'claude-opus-5-5';
 // Every call streams and waits for the whole message: the SDK refuses a non-streamed call that may run past 10 minutes
 // (the month plan, at 32k tokens with web search, did on 2026-12-18).
 const send = (client, params) => client.beta.messages.stream(params).finalMessage();
 
-const SERIES = ['bitya', 'from2045', 'build_notes', 'money_truths', 'nations', 'sunday', 'better', 'work', 'other'];
+const SERIES = PERSONA?.SERIES || ['bitya', 'from2045', 'build_notes', 'money_truths', 'nations', 'global', 'sunday', 'better', 'work', 'other'];
 const PLATFORMS = ['linkedin', 'x', 'facebook', 'instagram', 'tiktok', 'youtube'];
 const FORMATS = ['text', 'image', 'carousel', 'video'];
 
 // Which platforms suit each series (voice guide §6), best first.
-const SERIES_PLATFORMS = {
+const SERIES_PLATFORMS = PERSONA?.SERIES_PLATFORMS || {
   bitya: ['linkedin', 'facebook', 'instagram'], from2045: ['linkedin', 'facebook', 'x'], build_notes: ['linkedin', 'facebook', 'x'],
   money_truths: ['facebook', 'linkedin', 'tiktok'], nations: ['linkedin', 'facebook', 'x'], sunday: ['facebook'], other: ['linkedin', 'facebook'],
   better: ['facebook', 'tiktok', 'youtube', 'instagram'], work: ['linkedin', 'facebook', 'x'],
+  global: ['linkedin', 'x', 'facebook'], // Global councils (founder, 2026-12-31)
 };
 // Formats Kora may choose per series. Video is a short text-slide video (no face, no voice).
 // Founder, 2026-12-15: "our multimedia can be dynamic: image, carousel, video, my pictures, designs" — every series can carry a visual.
-const SERIES_FORMATS = {
+const SERIES_FORMATS = PERSONA?.SERIES_FORMATS || {
   bitya: ['text', 'image', 'carousel'], from2045: ['text', 'image', 'carousel', 'video'], build_notes: ['text', 'image', 'carousel', 'video'],
   money_truths: ['text', 'image', 'carousel', 'video'], nations: ['text', 'image', 'carousel'], sunday: ['text', 'image', 'carousel'], other: ['text', 'image', 'carousel'],
   better: ['image', 'video', 'text', 'carousel'], work: ['text', 'image', 'carousel', 'video'],
+  global: ['text', 'image', 'carousel', 'video'],
 };
 
 const SLIDE = {
@@ -98,6 +105,7 @@ const SCHEMA = {
 function systemPrompt(lessons = []) {
   const voice = fs.readFileSync(path.join(BRAND, 'voice.md'), 'utf8');
   const facts = fs.readFileSync(path.join(BRAND, 'facts.md'), 'utf8');
+  if (PERSONA) return PERSONA.systemPrompt({ voice, facts, lessons });
   return `You are Kora, the writing assistant of Emmanuel Ohanwe. You draft social media posts in his voice, in the first person.
 Emmanuel reads and approves every draft before anything is posted, so write the post you would be proud for him to publish,
 and use the note to flag anything he should check.
@@ -156,6 +164,15 @@ How to work:
 - Some recent posts carry "what helped" (a tag, a share by a big page). Their numbers are partly from that push: learn from the
   tactic, do not credit the topic, series or format alone.
 - A slot may come from this month's plan with a TOPIC: write about that topic, the plan already balanced the month.
+- "global" (Global councils, founder 2026-12-31): Emmanuel is positioning himself as someone who will sit on and counsel the
+  councils of global economic institutions: the UN and its agencies, AfDB, WTO, IMF, World Bank, African Union, AfCFTA, ECOWAS,
+  Afreximbank, G20, BRICS, the Commonwealth, BIS. Comment on their leadership (appointments, firsts, transitions, how they lead),
+  their decisions and economic policy, borderlessness and the free movement of money, people and trade, and alliances between
+  nations. Write as a statesman-in-waiting: measured, generous to people, firm on ideas, always tying it to what it means for
+  ordinary Africans and for builders, with one practical counsel the institution could act on. Check every name, title and fact in
+  two sources by web search (never trust memory for who holds an office) and name them in the note. Never claim a role, invitation
+  or relationship he does not have; draw on his record only as the facts state it (YALI Network, the Indabas, student union
+  leadership, his payment and other startups). Nonpartisan, never a personal attack, never a jab at a country.
 
 <voice_guide>
 ${voice}
@@ -551,7 +568,7 @@ const REPLY_SCHEMA = {
   },
 };
 export async function replyOptions({ apiKey, lessons = [], channel = 'linkedin', author = '', comment = '', postBody = '', context = '', note = '', image = null }) {
-  const user = `Someone commented on Emmanuel's ${channel} post. Write 3 replies he could post, in his voice, first person.
+  const user = PERSONA ? PERSONA.replyPrompt({ channel, author, comment, postBody, context, note, image }) : `Someone commented on Emmanuel's ${channel} post. Write 3 replies he could post, in his voice, first person.
 ${postBody ? `\nHis post:\n${String(postBody).slice(0, 1500)}\n` : ''}${context ? `\nContext from him: ${context}\n` : ''}
 ${image ? 'The comment (and maybe the post) is in the screenshot. Read it exactly.' : `The comment${author ? ` by ${author}` : ''}:\n${comment}`}
 ${note ? `\nHis note for these replies: ${note}\n` : ''}
@@ -584,9 +601,10 @@ const RADAR_SCHEMA = {
   },
 };
 export async function newsRadar({ apiKey, lessons = [], slots = [], recent = [] }) {
-  const user = `Today is ${weekday()}, ${lagosDate()} (Abuja). Search the web for what is new in the last 7 days on Emmanuel's subjects: the naira, the cost
+  const user = PERSONA ? PERSONA.newsPrompt({ today: `${weekday()}, ${lagosDate()}`, slots, recent }) : `Today is ${weekday()}, ${lagosDate()} (Abuja). Search the web for what is new in the last 7 days on Emmanuel's subjects: the naira, the cost
 of living and CBN policy; stablecoins and payments in Africa; African trade and tech; AI and jobs; hiring and skills; education;
-governance; and what people are discussing about work and becoming better. Check each story in a second source where you can. Keep only what
+governance; leadership and decisions at the UN, AfDB, WTO, IMF, World Bank, AU, AfCFTA, ECOWAS, Afreximbank, G20 and BRICS (appointments,
+firsts, elections, economic policy, trade and monetary alliances); and what people are discussing about work and becoming better. Check each story in a second source where you can. Keep only what
 the search really returned, with its source and date. Leave out partisan fights, tragedy used for reach, price calls and rumours.
 
 Trending slots coming up in the plan (give each the best-fitting story as its topic, specific enough to write from, with the source in "why"):
