@@ -34,7 +34,7 @@ const tiktok = require('./tiktok');
 const days = require('./days');
 const PUBLISHERS = { linkedin: { name: 'LinkedIn', mod: linkedin }, facebook: { name: 'Facebook', mod: facebook }, x: { name: 'X', mod: xapi }, youtube: { name: 'YouTube', mod: youtube }, tiktok: { name: 'TikTok', mod: tiktok } };
 const telegram = require('./telegram');
-const VERSION = '0.11.0';
+const VERSION = '0.11.1';
 const KOBOCENT_NUMBERS = 'https://api.kobocent.com/api/stats/summary'; // public, read-only
 const ENV_FILE = path.join(__dirname, '.env');
 const OUTBOX = path.join(__dirname, 'outbox.json'); // results not yet delivered: a published post must never be published twice
@@ -500,10 +500,10 @@ async function review(sync, force) {
   return `Review ${sync.week}: ${out.lessons.length} lesson(s), ${rules} rule(s) to approve`;
 }
 
-// ── numbers from Facebook and X (once a day, or when asked)
+// ── numbers from Facebook, X and YouTube (once a day, or when asked)
 async function refreshMetrics(sync) {
   const out = []; const notes = [];
-  for (const [p, mod] of [['facebook', facebook], ['x', xapi]]) {
+  for (const [p, mod] of [['facebook', facebook], ['x', xapi], ['youtube', youtube]]) {
     const posts = (sync.tracked || []).filter((x) => x.platform === p);
     if (!posts.length || !mod.account(env).connected || !mod.metrics) continue;
     try { const m = await mod.metrics(env, posts); out.push(...m); notes.push(`${p}: ${m.length}`); } catch (e) { notes.push(`${p}: ${e.message.slice(0, 120)}`); }

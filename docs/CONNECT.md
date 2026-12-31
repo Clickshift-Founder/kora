@@ -67,6 +67,8 @@ Google's console now calls this "Google Auth Platform" (left menu: Overview, Bra
    no verification, Google shows "Google hasn't verified this app" when you sign in: tap Advanced → Go to Kora. Fine for you alone.)
 5. **Data Access** → **Add or remove scopes** → type `youtube.upload` in the filter, tick
    `https://www.googleapis.com/auth/youtube.upload` (or paste it under "Manually add scopes") → Update → Save.
+   **Also tick `https://www.googleapis.com/auth/youtube.readonly` (2026-12-31)** so Kora can read views, likes and comments
+   for Results. Already signed in with upload only? Add it here, then run `node youtube-token.js` again and restart Kora.
 6. **Clients** → **Create client** → Application type: change "Web application" to **Desktop app** → name Kora → Create.
    (Desktop app needs no redirect URIs.) Copy the Client ID and Client secret from the box that opens.
 7. `.env`: `YT_CLIENT_ID=…` and `YT_CLIENT_SECRET=…` (exact names, capitals). The "Advanced settings are available for

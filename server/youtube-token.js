@@ -18,7 +18,7 @@ const readline = require('readline');
 
 const ENV = path.join(__dirname, '.env');
 const REDIRECT = 'http://127.0.0.1:8767';
-const SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
+const SCOPE = 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'; // readonly: views for Results (2026-12-31)
 
 function readEnv() {
   const out = {};
@@ -72,9 +72,11 @@ const b64url = (b) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_
     process.exit(1);
   }
   const upload = String(tok.scope || '').includes('youtube.upload');
+  const read = String(tok.scope || '').includes('youtube.readonly');
   const name = await ask('3. Your channel name, to show in the control room (Enter to skip): ');
   writeEnv({ YT_REFRESH_TOKEN: tok.refresh_token, ...(name ? { YT_CHANNEL_NAME: name.replace(/[\r\n=]/g, ' ').slice(0, 80) } : {}) });
   console.log(`\nSaved in ${ENV}.`);
   console.log(upload ? 'Upload permission: YES.' : 'Upload permission: NO. Add youtube.upload under Data Access, then run this again.');
+  console.log(read ? 'Read numbers: YES.' : 'Read numbers: NO. Add youtube.readonly under Data Access, then run this again (posting still works).');
   console.log('Next: pm2 restart kora --update-env, then Accounts → Check accounts in the control room.');
 })();

@@ -1,6 +1,6 @@
 // YouTube (Shorts) publishing for Kora: uploads a post's video to Emmanuel's channel (YouTube Data API v3, resumable upload).
 // Needs YT_CLIENT_ID + YT_CLIENT_SECRET (Google Auth Platform, Desktop app client) and YT_REFRESH_TOKEN (written once by
-// `node youtube-token.js`). Scope: youtube.upload only. See docs/CONNECT.md, YouTube.
+// `node youtube-token.js`). Scopes: youtube.upload, plus youtube.readonly to read views (2026-12-31). See docs/CONNECT.md, YouTube.
 // Optional: YT_PRIVACY=public|unlisted|private (default public), YT_CATEGORY (default 22, People & Blogs).
 // Until Google audits the app, YouTube keeps API uploads private ("locked"): the post still goes up, you make it public by hand.
 const fs = require('fs');
@@ -83,4 +83,26 @@ async function ytError(r) {
   return `YouTube ${r.status}${reason ? ' (' + reason + ')' : ''}: ${String(e.message || 'error').slice(0, 300)}`;
 }
 
-module.exports = { account, whoami, publish };
+// Numbers for Kora's Shorts (2026-12-31): views, likes, comments from the Data API (videos.list, part=statistics, 50 ids a call).
+// Needs youtube.readonly; a refresh token made with youtube.upload alone gets 403 until youtube-token.js is run again.
+async function metrics(env, posts) {
+  const t = await accessToken(env);
+  const out = [];
+  for (let i = 0; i < posts.length; i += 50) {
+    const batch = posts.slice(i, i + 50);
+    const r = await fetch('https://www.googleapis.com/youtube/v3/videos?part=statistics&id=' + batch.map((p) => encodeURIComponent(p.external_id)).join(','),
+      { headers: { Authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(20000) });
+    if (r.status === 403) throw new Error('YouTube numbers need the youtube.readonly permission: add it under Data Access, then run node youtube-token.js again');
+    if (!r.ok) throw new Error(await ytError(r));
+    const j = await r.json();
+    const byId = new Map((j.items || []).map((v) => [v.id, v.statistics || {}]));
+    for (const p of batch) {
+      const s = byId.get(p.external_id); if (!s) continue; // deleted or still private to the API
+      const n = (v) => (v == null ? null : Number(v));
+      out.push({ post_id: p.id, impressions: n(s.viewCount), reactions: n(s.likeCount), comments: n(s.commentCount) });
+    }
+  }
+  return out;
+}
+
+module.exports = { account, whoami, publish, metrics };
