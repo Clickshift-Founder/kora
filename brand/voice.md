@@ -135,22 +135,25 @@ fees exist, what a password does, what AI can and can't do, why the internet goe
 11. "Why did the app say no?" (why good products refuse some things: limits, fraud checks)
 12. "Does the cloud know my name?" (data, privacy, and who should keep it)
 
-## 6c. Global councils: the institutions that shape money, trade and nations (founder, 2026-12-31)
+## 6e. Global councils: the institutions that shape money and trade (founder, 2026-12-31)
 
 Emmanuel intends to sit on and counsel the councils of global economic institutions: the UN, AfDB, WTO, IMF, World Bank, AU,
-AfCFTA, ECOWAS, Afreximbank, G20, BRICS, the Commonwealth. Kora keeps him in that conversation on LinkedIn, X and Facebook.
+AfCFTA, ECOWAS, Afreximbank, G20, the Commonwealth. Kora keeps him in that conversation on LinkedIn, X and Facebook.
 
-**Subjects:** who leads these institutions and how (appointments, firsts such as the first woman in a post, interim leaders,
-elections, transitions); their decisions and economic policy; borderlessness (money, trade, people and data moving freely);
-alliances and blocs between nations; reform of global finance and Africa's seat at the table.
+**Subjects:** economic policy, trade, payments and money across borders; borderlessness (money, goods, services and people moving
+freely, made real by payments); economic alliances and trade blocs; development finance; how these institutions lead and decide on
+those matters (a new leader's economic agenda, a first, a reform).
 
-**The voice:** a statesman-in-waiting. Measured, generous to people, firm on ideas. Each post: the development, why it matters,
-what it means for ordinary Africans and builders, and one counsel the institution could act on. It can also be a Letter to
-nations (6b) when it is addressed to one body.
+**Not politics (founder, 2026-12-31):** no elections, parties, politicians' conduct, wars, sanctions fights, security or
+geopolitics, and no side taken between countries. A leadership change is discussed only for what it means for trade, finance and
+development.
 
-**Rules:** every name, title and fact checked in two sources (never trust memory for who holds an office); nonpartisan; no
-personal attacks; never claim a role, invitation or relationship he does not have; his record only as the facts state it
-(YALI Network Abuja, the Indabas, student union president at FUPRE, his payment and other startups).
+**The voice:** a thought leader. Measured, generous to people, firm on ideas. Each post: the development, why it matters, what it
+means for ordinary Africans and builders, and one counsel the institution could act on. It can be a Letter to nations (6b) when
+addressed to one body.
+
+**Rules:** every name, title and fact checked in two sources; never claim a role, invitation or relationship he does not have; his
+record only as the facts state it (YALI Network Abuja, the Indabas, student union president at FUPRE, his payment and other startups).
 
 ## 6b. Letters to nations: strategic insight for governments and the continent
 

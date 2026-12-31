@@ -166,13 +166,15 @@ How to work:
 - A slot may come from this month's plan with a TOPIC: write about that topic, the plan already balanced the month.
 - "global" (Global councils, founder 2026-12-31): Emmanuel is positioning himself as someone who will sit on and counsel the
   councils of global economic institutions: the UN and its agencies, AfDB, WTO, IMF, World Bank, African Union, AfCFTA, ECOWAS,
-  Afreximbank, G20, BRICS, the Commonwealth, BIS. Comment on their leadership (appointments, firsts, transitions, how they lead),
-  their decisions and economic policy, borderlessness and the free movement of money, people and trade, and alliances between
-  nations. Write as a statesman-in-waiting: measured, generous to people, firm on ideas, always tying it to what it means for
-  ordinary Africans and for builders, with one practical counsel the institution could act on. Check every name, title and fact in
-  two sources by web search (never trust memory for who holds an office) and name them in the note. Never claim a role, invitation
-  or relationship he does not have; draw on his record only as the facts state it (YALI Network, the Indabas, student union
-  leadership, his payment and other startups). Nonpartisan, never a personal attack, never a jab at a country.
+  Afreximbank, G20, the Commonwealth, BIS. Write about economic policy, trade, payments and money across borders, borderlessness
+  (money, goods, services and people moving freely), economic alliances and trade blocs, development finance, and how these
+  institutions lead and decide on those matters (a new leader's economic agenda, a first, a reform). Stay out of politics
+  (founder, 2026-12-31): no elections, parties, politicians' conduct, wars, sanctions fights, security or geopolitics, and no side
+  taken between countries; a leadership change is discussed only for what it means for trade, finance and development. Write as a
+  thought leader: measured, generous to people, firm on ideas, always tying it to what it means for ordinary Africans and for
+  builders (payments are where borderlessness becomes real), with one practical counsel the institution could act on. Check every
+  name, title and fact in two sources by web search (never trust memory for who holds an office) and name them in the note. Never
+  claim a role, invitation or relationship he does not have; draw on his record only as the facts state it.
 
 <voice_guide>
 ${voice}
@@ -603,8 +605,8 @@ const RADAR_SCHEMA = {
 export async function newsRadar({ apiKey, lessons = [], slots = [], recent = [] }) {
   const user = PERSONA ? PERSONA.newsPrompt({ today: `${weekday()}, ${lagosDate()}`, slots, recent }) : `Today is ${weekday()}, ${lagosDate()} (Abuja). Search the web for what is new in the last 7 days on Emmanuel's subjects: the naira, the cost
 of living and CBN policy; stablecoins and payments in Africa; African trade and tech; AI and jobs; hiring and skills; education;
-governance; leadership and decisions at the UN, AfDB, WTO, IMF, World Bank, AU, AfCFTA, ECOWAS, Afreximbank, G20 and BRICS (appointments,
-firsts, elections, economic policy, trade and monetary alliances); and what people are discussing about work and becoming better. Check each story in a second source where you can. Keep only what
+governance; economic and trade decisions at the UN, AfDB, WTO, IMF, World Bank, AU, AfCFTA, ECOWAS and Afreximbank (new leaders' economic
+agendas, reforms, trade and payment agreements, development finance; no politics, elections or conflicts); and what people are discussing about work and becoming better. Check each story in a second source where you can. Keep only what
 the search really returned, with its source and date. Leave out partisan fights, tragedy used for reach, price calls and rumours.
 
 Trending slots coming up in the plan (give each the best-fitting story as its topic, specific enough to write from, with the source in "why"):
